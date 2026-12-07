@@ -27,6 +27,8 @@ export default function RightDrawerPanel() {
 
     const theme = useAppStore((state) => state.theme);
     const toggleTheme = useAppStore((state) => state.toggleTheme);
+    const compactCardWidth = useAppStore((state) => state.compactCardWidth);
+    const toggleCompactCardWidth = useAppStore((state) => state.toggleCompactCardWidth);
 
     const rightPanel = useAppStore((state) => state.rightPanel);
     const drawerGuideStep = useAppStore((state) => state.drawerGuideStep);
@@ -242,6 +244,23 @@ export default function RightDrawerPanel() {
                             title="複数のノードを選んでコピーします"
                         >
                             📋 コピー
+                        </button>
+
+                        <button
+                            type="button"
+                            style={{
+                                ...styles.copyStartButton,
+                                ...(compactCardWidth ? styles.toggleButtonOn : null),
+                            }}
+                            onClick={toggleCompactCardWidth}
+                            aria-pressed={compactCardWidth}
+                            title={
+                                compactCardWidth
+                                    ? '省スペース表示: オン（カードの幅を文字数に合わせて縮めています）'
+                                    : '省スペース表示: オフ（カードの幅を一定にしています）'
+                            }
+                        >
+                            ↔ 省スペース
                         </button>
                     </div>
 
@@ -1142,6 +1161,11 @@ const styles: Record<string, CSSProperties> = {
         lineHeight: 1,
     },
 
+    toggleButtonOn: {
+        border: '1px solid var(--accent, #3b82f6)',
+        background: 'rgba(59, 130, 246, 0.18)',
+        color: 'var(--text-primary)',
+    },
     copyStartButton: {
         flex: '0 0 auto',
         height: 28,

@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useLayoutEffect } from 'react';
 import type { TaskNode } from '../types';
 import { COPY_PASTE_MIME_TYPE } from '../types';
 import { getDueUrgencyColors } from '../utils/dueDateColor';
@@ -6,8 +6,26 @@ import { daysUntil, formatDueDateShort } from '../utils/dueDate';
 import { applyManualLineBreaks } from '../utils/textDisplay';
 import { TREE_LAYOUT_CONFIG } from '../pages/TreePage.config';
 
-const { rootWidth: ROOT_WIDTH, defaultRootHeight: ROOT_HEIGHT, defaultNodeHeight: NODE_HEIGHT } =
+const { rootWidth: ROOT_WIDTH, defaultRootHeight: ROOT_HEIGHT } =
   TREE_LAYOUT_CONFIG;
+
+/** タイトル行のペン（編集）・削除ボタン。アイコンを大きくしつつ、上下の負マージンで
+ * タイトル行（チェックボックス基準の高さ15.8px）より高くならないようにしている。
+ * 幅を変えたら src/utils/nodeCardWidth.ts の TITLE_ROW_EXTRA も合わせること */
+const ACTION_ICON_BUTTON_STYLE: React.CSSProperties = {
+  width: 18,
+  height: 18,
+  margin: '-1.1px 0',
+};
+
+/** 入力欄にフォーカスし、カーソルを文字の末尾に置く（編集開始時に先頭へ置かれて
+ * 末尾までクリックし直す手間をなくすため） */
+function focusAtEnd(el: HTMLInputElement | HTMLTextAreaElement | null) {
+  if (!el) return;
+  el.focus();
+  const end = el.value.length;
+  el.setSelectionRange(end, end);
+}
 
 type Props = {
   node: TaskNode;
@@ -81,12 +99,88 @@ export function TaskNodeCard({
   const [isEditingMemo, setIsEditingMemo] = useState(false);
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const memoRef = useRef<HTMLInputElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  // 編集モード（ペンボタン）: タイトルと概要メモを同時に編集できる状態。
+  // メモが空でもメモ入力欄が現れ、カードがその分広がる
+  const [isEditMode, setIsEditMode] = useState(false);
+  const canEditMemo = !node.completed;
+
+  const enterEditMode = () => {
+    setIsEditMode(true);
+    setIsEditingTitle(true);
+    setIsEditingMemo(canEditMemo);
+    setTimeout(() => focusAtEnd(titleRef.current), 0);
+  };
+
+  // ダブルクリックは「タイトル変更専用」: タイトルだけを、今の行数のまま編集する
+  const startTitleEdit = () => {
+    setIsEditingTitle(true);
+    setTimeout(() => focusAtEnd(titleRef.current), 0);
+  };
+
+  // ダブルクリック: 「すでに書いてある項目」だけを編集可能にする。
+  // メモがあればタイトルとメモを同時に編集でき（ダブルクリックした方にカーソル）、
+  // メモが無ければタイトルだけ（空のメモ欄は出さず、カードを大きくしない）。
+  // 空のメモを新しく書き足したい場合はペン（編集）ボタンを使う
+  const startDoubleClickEdit = (focus: 'title' | 'memo') => {
+    if (!node.memo || node.completed) {
+      startTitleEdit();
+      return;
+    }
+    setIsEditMode(true);
+    setIsEditingTitle(true);
+    setIsEditingMemo(true);
+    setTimeout(
+      () => focusAtEnd(focus === 'memo' ? memoRef.current : titleRef.current),
+      0,
+    );
+  };
+
+  // タイトル入力欄は内容の行数ぶんの高さだけにする（固定2行だとカードが無駄に大きくなるため）
+  useLayoutEffect(() => {
+    const el = titleRef.current;
+    if (!isEditingTitle || !el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [isEditingTitle, node.title]);
+
+  const exitEditMode = () => {
+    setIsEditMode(false);
+    setIsEditingTitle(false);
+    setIsEditingMemo(false);
+  };
+
+  // 編集モード中は、タイトル⇔メモ間のフォーカス移動では閉じず、カードの外へ
+  // フォーカスが出た時だけ閉じる
+  const handleEditorBlur = (
+    e: React.FocusEvent<HTMLElement>,
+    closeSingle: () => void,
+  ) => {
+    if (!isEditMode) {
+      closeSingle();
+      return;
+    }
+    const next = e.relatedTarget as Node | null;
+    if (next && cardRef.current?.contains(next)) return;
+    exitEditMode();
+  };
 
   const isLeaf = node.children.length === 0;
   const progress = node.progress;
 
   // ── キーボード操作（タイトル編集中）
   const handleTitleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (isEditMode) {
+      // 編集モードでは子・兄弟の追加はせず、Enter/Tabでメモ欄へ、Escで終了する
+      if ((e.key === 'Enter' && !e.shiftKey) || (e.key === 'Tab' && !e.shiftKey)) {
+        e.preventDefault();
+        if (isEditingMemo) focusAtEnd(memoRef.current);
+        else exitEditMode();
+      }
+      if (e.key === 'Escape') exitEditMode();
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       setIsEditingTitle(false);
@@ -151,8 +245,9 @@ export function TaskNodeCard({
 
   return (
     <div
+      ref={cardRef}
       id={`node-${node.id}`}
-      draggable={!isRoot}
+      draggable={!isRoot && !isEditMode}
       onDragStart={(e) => {
         e.dataTransfer.setData(
           'application/json',
@@ -193,11 +288,18 @@ export function TaskNodeCard({
         }
         onClick();
       }}
+      // カードのダブルクリックで、すでに書いてあるタイトル（・概要メモ）を編集する
+      // （概要メモ自身のダブルクリックはメモ側にカーソルを置くため別処理）
+      onDoubleClick={(e) => {
+        if (selectionMode || isEditMode || isEditingTitle) return;
+        if ((e.target as HTMLElement).closest('button, input, textarea')) return;
+        startDoubleClickEdit('title');
+      }}
       className={`animate-fadeIn flex flex-col cursor-pointer transition-all duration-150 select-none relative z-10${isGuideTarget ? ' tutorial-spotlight-ring' : ''}`}
       style={{
-        gap: 6.4,
+        gap: isRoot ? 6.4 : 4,
         borderRadius: isRoot ? 14 : 9.6,
-        padding: isRoot ? '13px 14px' : '9.6px 11.2px',
+        padding: isRoot ? '13px 14px' : '7px 11.2px',
         background: isSelected
           ? `${accentColor}10`
           : isRoot
@@ -205,7 +307,9 @@ export function TaskNodeCard({
             : 'var(--bg-surface)',
         border: `${isRoot ? 2 : 1}px solid ${isDragOver ? accentColor : borderColor}`,
         boxShadow: isDragOver ? `0 0 0 2px ${accentColor}30` : glowStyle,
-        minHeight: node.completed ? undefined : isRoot ? ROOT_HEIGHT : NODE_HEIGHT,
+        // 子カードは中身の分だけの高さにする（レイアウト用の既定高さを最小値に流用すると
+        // 中身の少ないカードに空白ができるため）。ルートは存在感を出すため最小高さを残す
+        minHeight: !node.completed && isRoot ? ROOT_HEIGHT : undefined,
         width: isRoot ? ROOT_WIDTH : '100%',
       }}
     >
@@ -307,18 +411,29 @@ export function TaskNodeCard({
             className="input-inline font-medium flex-1"
             value={node.title}
             autoFocus
-            rows={2}
+            rows={1}
             onChange={(e) => onUpdateTitle(e.target.value)}
             onKeyDown={handleTitleKeyDown}
-            onBlur={() => setIsEditingTitle(false)}
+            onBlur={(e) => handleEditorBlur(e, () => setIsEditingTitle(false))}
             onClick={(e) => e.stopPropagation()}
-            style={{ fontSize: isRoot ? 13 : 9.6, lineHeight: 1.4 }}
+            style={{
+              fontSize: isRoot ? 13 : 11,
+              lineHeight: 1.4,
+              resize: 'none',
+              overflow: 'hidden',
+            }}
           />
         ) : (
+          // チェックボックス（marginTop 0.8 + 高さ15）と同じ最小高さの枠内で上下中央に置く。
+          // 1行ならチェックボックスの真横に揃い、2行に折り返すと枠より高くなるため上揃えの位置になる
+          <div
+            className="flex-1 flex items-center"
+            style={{ minHeight: 15.8, minWidth: 0 }}
+          >
           <span
             className="font-medium flex-1"
             style={{
-              fontSize: isRoot ? 13 : 9.6,
+              fontSize: isRoot ? 13 : 11,
               fontWeight: isRoot ? 800 : undefined,
               lineHeight: 1.25,
               color: node.completed ? 'var(--text-muted)' : 'var(--text-primary)',
@@ -334,26 +449,53 @@ export function TaskNodeCard({
             title={node.title || undefined}
             onDoubleClick={(e) => {
               e.stopPropagation();
-              setIsEditingTitle(true);
-              setTimeout(() => titleRef.current?.focus(), 0);
+              startDoubleClickEdit('title');
             }}
           >
             {node.title ? applyManualLineBreaks(node.title) : '（タイトルなし）'}
           </span>
+          </div>
+        )}
+
+        {/* 編集ボタン（ペン）: 選択中のノードだけ表示。非選択時も場所は確保しておき、
+            選択した瞬間にタイトルの折り返し（=カードの高さ・ツリーの配置）が変わらないようにする */}
+        {!selectionMode && (
+          <button
+            type="button"
+            className="btn-icon flex-shrink-0"
+            style={{
+              ...ACTION_ICON_BUTTON_STYLE,
+              opacity: isSelected && !isEditMode ? 1 : 0,
+              pointerEvents: isSelected && !isEditMode ? 'auto' : 'none',
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              enterEditMode();
+            }}
+            onDoubleClick={(e) => e.stopPropagation()}
+            title="タイトルと概要メモを編集"
+            aria-label="タイトルと概要メモを編集"
+            tabIndex={isSelected ? 0 : -1}
+          >
+            <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+            </svg>
+          </button>
         )}
 
         {/* 削除ボタン（rootは不可） */}
         {!isRoot && (
           <button
             className="btn-icon flex-shrink-0 opacity-0 group-hover:opacity-100"
-            style={{ width: 12.8, height: 12.8, opacity: isSelected ? 1 : undefined }}
+            style={{ ...ACTION_ICON_BUTTON_STYLE, opacity: isSelected ? 1 : undefined }}
             onClick={(e) => {
               e.stopPropagation();
               onDelete();
             }}
             title="このノードを削除"
           >
-            <svg width="7.2" height="7.2" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
               <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
             </svg>
           </button>
@@ -371,55 +513,68 @@ export function TaskNodeCard({
               className="input-inline"
               placeholder="概要メモを入力..."
               value={node.memo}
-              autoFocus
+              autoFocus={!isEditMode}
               onChange={(e) => onUpdateMemo(e.target.value)}
-              onBlur={() => setIsEditingMemo(false)}
+              onBlur={(e) => handleEditorBlur(e, () => setIsEditingMemo(false))}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === 'Escape') setIsEditingMemo(false);
+                if (e.key === 'Enter' || e.key === 'Escape') {
+                  if (isEditMode) exitEditMode();
+                  else setIsEditingMemo(false);
+                }
               }}
               onClick={(e) => e.stopPropagation()}
-              style={{ fontSize: 9.6, color: 'var(--text-secondary)' }}
+              style={{ fontSize: 11, color: 'var(--text-secondary)' }}
             />
-          ) : (
+          ) : (isRoot || node.memo) && (
+            // 子カードはメモが空なら行ごと表示しない（ペンボタンの編集モードで追加できる）
             <p
-              className="cursor-text"
               style={{
-                fontSize: 9.6,
+                fontSize: 11,
                 color: node.memo ? 'var(--text-secondary)' : 'var(--text-muted)',
-                minHeight: 12.8,
+                minHeight: 14.9,
+                lineHeight: 1.35,
+                // 最大2行まで折り返して表示し、3行目以降は「…」で省略する
+                display: '-webkit-box',
+                WebkitBoxOrient: 'vertical',
+                WebkitLineClamp: 2,
                 overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
+                overflowWrap: 'anywhere',
               }}
               title={node.memo || undefined}
               onDoubleClick={(e) => {
+                if (selectionMode || isEditMode || isEditingTitle) return;
                 e.stopPropagation();
-                setIsEditingMemo(true);
+                startDoubleClickEdit('memo');
               }}
             >
-              {node.memo || '概要メモ（ダブルクリックで編集）'}
+              {node.memo || '概要メモ（ペンボタンで編集）'}
             </p>
           )}
 
-          {/* ── 期限表示 */}
+          {/* ── 期限表示（絵文字は本文より行の高さが大きく、行間が間延びするため行高を詰める） */}
           {node.dueDate && (
             <div
               className="flex items-center font-medium"
-              style={{ gap: 3.2, fontSize: 9.6, color: dueUrgency?.accent ?? 'var(--text-primary)' }}
+              style={{
+                gap: 3.2,
+                fontSize: 11,
+                lineHeight: 1.2,
+                color: dueUrgency?.accent ?? 'var(--text-primary)',
+              }}
             >
-              <span>📅</span>
+              <span style={{ fontSize: 10, lineHeight: 1 }}>📅</span>
               <span>期限: {formatDueDateShort(node.dueDate)}</span>
             </div>
           )}
 
           {/* ── 進捗バー（子がある場合のみ） */}
           {!isLeaf && (
-            <div className="flex items-center" style={{ gap: 6.4, marginTop: 3.2 }}>
+            <div className="flex items-center" style={{ gap: 6.4, lineHeight: 1.2 }}>
               <span
                 className="font-medium"
                 style={{
                   flex: '0 0 auto',
-                  fontSize: 9.6,
+                  fontSize: 11,
                   color: isSelected
                     ? accentColor
                     : (dueUrgency?.accent ?? 'var(--text-primary)'),
@@ -435,6 +590,7 @@ export function TaskNodeCard({
               </div>
             </div>
           )}
+
         </>
       )}
     </div>

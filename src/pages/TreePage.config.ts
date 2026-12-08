@@ -18,8 +18,8 @@ import type { TreeLayoutConfig } from '../lib/tree';
 export const TREE_LAYOUT_CONFIG: TreeLayoutConfig = {
   // 子カードの列幅は「その列で一番広いカードの中身が収まる幅」に揃え、
   // [minCardWidth, cardWidth] の範囲に収める（src/utils/nodeCardWidth.ts で見積もる）。
-  // 上限はタイトル行にペン・削除ボタンを置いても全角約14文字が1行に入る幅
-  cardWidth: 254,
+  // 上限はタイトルが全角約14文字まで1行に入る幅（ペン・削除ボタンは選択時に右へ広げて置く）
+  cardWidth: 200,
   minCardWidth: 120,
   // ルートは兄弟が存在せず横方向の競合が起きないため、目立たせるために子カードより
   // 広くしている。接続線(ConnectionsOverlay.tsx)は実測DOM座標ベースで描画されるため、

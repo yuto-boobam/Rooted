@@ -137,4 +137,50 @@ describe('computeTreeLayout', () => {
       expect(layout.width).toBe(190 + 120);
     });
   });
+  describe('カードごとの幅・はみ出し（options）', () => {
+    const WIDTH_CONFIG: TreeLayoutConfig = { ...CONFIG, minCardWidth: 100 };
+
+    it('perNodeWidth なら各カードは自分の希望幅になり、列の位置は列内の最大幅で決まる', () => {
+      const root = node('root', [node('a', [node('a1')]), node('b')]);
+      const desired = { a: 120, b: 160, a1: 110 };
+
+      const layout = computeTreeLayout(root, new Set(), {}, WIDTH_CONFIG, desired, {
+        perNodeWidth: true,
+      });
+
+      expect(layout.positions.get('a')?.width).toBe(120);
+      expect(layout.positions.get('b')?.width).toBe(160);
+      expect(layout.positions.get('a1')?.x).toBe(190 + 160 + CONFIG.gapX);
+    });
+
+    it('extraWidths で右へはみ出すカードがあると、その分だけ右側の列が後ろへずれる', () => {
+      const root = node('root', [node('a', [node('a1')]), node('b')]);
+      const desired = { a: 120, b: 160, a1: 110 };
+
+      // a(120) が 50 はみ出す → 列の右端は 170（列幅160より右）
+      const layout = computeTreeLayout(root, new Set(), {}, WIDTH_CONFIG, desired, {
+        perNodeWidth: true,
+        extraWidths: { a: 50 },
+      });
+
+      expect(layout.positions.get('a1')?.x).toBe(190 + 170 + CONFIG.gapX);
+      // はみ出しても列幅以内に収まるなら列はずれない
+      const inside = computeTreeLayout(root, new Set(), {}, WIDTH_CONFIG, desired, {
+        perNodeWidth: true,
+        extraWidths: { a: 30 },
+      });
+      expect(inside.positions.get('a1')?.x).toBe(190 + 160 + CONFIG.gapX);
+    });
+
+    it('ルートのはみ出しも1列目をずらし、最終列のはみ出しは全体幅に含める', () => {
+      const root = node('root', [node('a')]);
+
+      const layout = computeTreeLayout(root, new Set(), {}, CONFIG, undefined, {
+        extraWidths: { root: 10, a: 20 },
+      });
+
+      expect(layout.positions.get('a')?.x).toBe(CONFIG.rootWidth + 10 + CONFIG.gapX);
+      expect(layout.width).toBe(CONFIG.rootWidth + 10 + CONFIG.gapX + CONFIG.cardWidth + 20);
+    });
+  });
 });

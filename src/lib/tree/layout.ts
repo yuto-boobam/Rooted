@@ -1,6 +1,13 @@
 // src/lib/tree/layout.ts
 
-import type { NodePosition, DropZoneSpec, TreeLayout, TreeLayoutConfig, TreeNodeLike } from './types';
+import type {
+  NodePosition,
+  DropZoneSpec,
+  TreeLayout,
+  TreeLayoutConfig,
+  TreeLayoutOptions,
+  TreeNodeLike,
+} from './types';
 
 /**
  * このノードの子を展開表示するかどうか。分岐（子が複数）していないノードは
@@ -22,6 +29,10 @@ export function isNodeExpanded(node: TreeNodeLike, collapsedSet: Set<string>): b
  * 表示中ノードの最大値を [minCardWidth, cardWidth] に収めた値を列幅にする。
  * 同じ列のカードは右端が揃ったまま、短いタスクだけの列は丸ごと細くなる。
  * 省略時は従来どおり全列 cardWidth 固定。
+ *
+ * options.perNodeWidth で各カードを自分の希望幅にでき（右端は揃わない）、
+ * options.extraWidths でカードが右へはみ出す量を指定すると、その分だけ
+ * 右側の列が後ろへずれる（はみ出したカードの右端から接続線が見えるように）。
  */
 export function computeTreeLayout<T extends TreeNodeLike>(
   root: T,
@@ -29,7 +40,9 @@ export function computeTreeLayout<T extends TreeNodeLike>(
   heights: Record<string, number>,
   config: TreeLayoutConfig,
   desiredWidths?: Record<string, number>,
+  options: TreeLayoutOptions = {},
 ): TreeLayout {
+  const { perNodeWidth = false, extraWidths } = options;
   const {
     cardWidth,
     minCardWidth = cardWidth,
@@ -63,9 +76,34 @@ export function computeTreeLayout<T extends TreeNodeLike>(
 
   const widthAt = (depth: number) => columnWidths[depth] ?? cardWidth;
 
+  // 各カードの幅（ルートは rootWidth、perNodeWidth なら自分の希望幅、それ以外は列幅）
+  const nodeWidthOf = (id: string, depth: number) => {
+    if (depth === 0 || !perNodeWidth) return widthAt(depth);
+    const desired = desiredWidths?.[id] ?? widthAt(depth);
+    return Math.min(widthAt(depth), Math.max(minCardWidth, desired));
+  };
+
+  // 列の右端までの幅: カードのはみ出し（extraWidths）を含めた、その列で一番右に出る位置
+  const columnExtents: number[] = columnWidths.slice();
+  const collectExtents = (node: TreeNodeLike, depth: number) => {
+    const extra = extraWidths?.[node.id] ?? 0;
+    if (extra > 0) {
+      columnExtents[depth] = Math.max(
+        columnExtents[depth] ?? 0,
+        nodeWidthOf(node.id, depth) + extra,
+      );
+    }
+    if (isExpanded(node, depth)) {
+      node.children.forEach((child) => collectExtents(child, depth + 1));
+    }
+  };
+  if (extraWidths) collectExtents(root, 0);
+
+  const extentAt = (depth: number) => columnExtents[depth] ?? widthAt(depth);
+
   const columnXs: number[] = [0];
   for (let depth = 1; depth <= columnWidths.length; depth += 1) {
-    columnXs[depth] = columnXs[depth - 1] + widthAt(depth - 1) + gapX;
+    columnXs[depth] = columnXs[depth - 1] + extentAt(depth - 1) + gapX;
   }
   const depthX = (depth: number) => columnXs[depth];
 
@@ -112,7 +150,7 @@ export function computeTreeLayout<T extends TreeNodeLike>(
 
     if (children.length === 0) {
       // required === own のため、そのまま配置してよい
-      positions.set(node.id, { x: depthX(depth), y: topY, height: own, width: widthAt(depth) });
+      positions.set(node.id, { x: depthX(depth), y: topY, height: own, width: nodeWidthOf(node.id, depth) });
       return topY + own / 2;
     }
 
@@ -165,14 +203,14 @@ export function computeTreeLayout<T extends TreeNodeLike>(
       topY + required - own,
     );
 
-    positions.set(node.id, { x: depthX(depth), y: nodeY, height: own, width: widthAt(depth) });
+    positions.set(node.id, { x: depthX(depth), y: nodeY, height: own, width: nodeWidthOf(node.id, depth) });
     return nodeY + own / 2;
   };
 
   assign(root, 0, 0);
 
   const totalHeight = requiredCache.get(root.id) ?? heightOf(root.id, true);
-  const totalWidth = depthX(maxDepth) + widthAt(maxDepth);
+  const totalWidth = depthX(maxDepth) + extentAt(maxDepth);
 
   return {
     positions,

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../store';
 import { Breadcrumb } from '../components/Breadcrumb';
 import { TaskNodeCard } from '../components/TaskNodeCard';
+import { selectedCardExtraWidth } from '../components/nodeCardActions';
 import { NewTaskModal } from '../components/NewTaskModal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import Header from '../components/Header';
@@ -43,7 +44,6 @@ type DraggedNodeData = {
 
 const {
   rootWidth: ROOT_WIDTH,
-  minCardWidth: MIN_CARD_WIDTH = TREE_LAYOUT_CONFIG.cardWidth,
   dropZoneHeight: DROP_ZONE_HEIGHT,
 } = TREE_LAYOUT_CONFIG;
 
@@ -566,6 +566,13 @@ export function TreePage() {
     [root, fontsLoadedTick],
   );
 
+  // 選択中のカードは右へ広がってペン・削除ボタンを置く（TaskNodeCard）。広がった分だけ
+  // 右側の列をずらし、そのカードから子へ伸びる接続線が隠れないようにする
+  const selectedCardExtra = useMemo<Record<string, number> | undefined>(() => {
+    if (!root || !lastSelectedId || activeSelectionMode) return undefined;
+    return { [lastSelectedId]: selectedCardExtraWidth(lastSelectedId === root.id) };
+  }, [root, lastSelectedId, activeSelectionMode]);
+
   const layout = useMemo(() => {
     if (!root) return null;
     return computeTreeLayout(
@@ -574,18 +581,18 @@ export function TreePage() {
       nodeHeights,
       TREE_LAYOUT_CONFIG,
       compactCardWidth ? desiredCardWidths : undefined,
+      // 省スペース表示中は、列の位置（列幅=列内の最大）はそのままに、各カード自身も
+      // 中身の幅まで縮める（右端はカードごとに揃わなくなる）
+      { perNodeWidth: compactCardWidth, extraWidths: selectedCardExtra },
     );
-  }, [root, collapsedSet, nodeHeights, desiredCardWidths, compactCardWidth]);
-
-  // 省スペース表示中は、列の位置（列幅=列内の最大）はそのままに、各カード自身も
-  // 中身の幅まで縮める（右端はカードごとに揃わなくなる）
-  const cardWidthOf = (id: string, columnWidth: number) =>
-    compactCardWidth
-      ? Math.min(
-          columnWidth,
-          Math.max(MIN_CARD_WIDTH, desiredCardWidths[id] ?? columnWidth),
-        )
-      : columnWidth;
+  }, [
+    root,
+    collapsedSet,
+    nodeHeights,
+    desiredCardWidths,
+    compactCardWidth,
+    selectedCardExtra,
+  ]);
 
   // ── ノードの開閉に伴う「現れる/消える」アニメーション
   const { exitingNodes, enteringNodes } = useTreeExpandAnimation(
@@ -819,7 +826,7 @@ export function TreePage() {
                         position: 'absolute',
                         left: CANVAS_PADDING,
                         top: CANVAS_PADDING,
-                        width: cardWidthOf(node.id, pos.width),
+                        width: pos.width,
                         transform: `translate(${renderPos.x}px, ${renderPos.y}px)`,
                         transition: 'transform 220ms ease',
                       }}
@@ -887,7 +894,7 @@ export function TreePage() {
                         position: 'absolute',
                         left: CANVAS_PADDING,
                         top: CANVAS_PADDING,
-                        width: cardWidthOf(id, pos.width),
+                        width: pos.width,
                         transform: `translate(${pos.x}px, ${pos.y}px)`,
                         transition: `transform ${EXIT_TRANSITION_MS}ms ease, opacity ${EXIT_TRANSITION_MS}ms ease`,
                         opacity: 0,

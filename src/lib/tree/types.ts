@@ -7,7 +7,7 @@ export type TreeNodeLike = {
   children: TreeNodeLike[];
 };
 
-/** width はそのノードが属する列の幅（同じ列のカードは同じ幅に揃う） */
+/** width はそのノードのカード幅（perNodeWidth 指定時以外は列幅と同じ） */
 export type NodePosition = { x: number; y: number; height: number; width: number };
 
 export type DropZoneSpec = {
@@ -32,6 +32,17 @@ export type TreeColumn<T extends TreeNodeLike> = {
   parentId: string;
   nodes: T[];
   depth: number;
+};
+
+/** computeTreeLayout の追加オプション */
+export type TreeLayoutOptions = {
+  /** true なら各カードの幅を自分の希望幅（[minCardWidth, 列幅]）にする。false/省略時は列幅に揃える */
+  perNodeWidth?: boolean;
+  /**
+   * カードがレイアウト上の幅より右へはみ出す量（例: 選択時に右へ広がってボタンを置く）。
+   * はみ出した分だけ右側の列を後ろへずらし、接続線が隠れないようにする
+   */
+  extraWidths?: Record<string, number>;
 };
 
 /** カードサイズ・間隔などレイアウト計算に必要な寸法設定 */

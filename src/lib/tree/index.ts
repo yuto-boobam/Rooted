@@ -9,6 +9,7 @@ export type {
   TreeLayout,
   TreeColumn,
   TreeLayoutConfig,
+  TreeLayoutOptions,
 } from './types';
 
 export { computeTreeLayout, isNodeExpanded } from './layout';

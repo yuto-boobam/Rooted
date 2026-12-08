@@ -43,6 +43,11 @@ export type TreeLayoutOptions = {
    * はみ出した分だけ右側の列を後ろへずらし、接続線が隠れないようにする
    */
   extraWidths?: Record<string, number>;
+  /**
+   * true なら列（深さごとの横位置）を揃えず、子を自分の親カードの右端から gapX だけ
+   * 離して置く。各枝は縦に別々の帯を持つため、枝ごとに横位置が違っても重ならない
+   */
+  branchRelativeX?: boolean;
 };
 
 /** カードサイズ・間隔などレイアウト計算に必要な寸法設定 */

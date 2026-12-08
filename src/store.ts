@@ -654,10 +654,11 @@ export type AppState = {
   theme: 'dark' | 'light';
   toggleTheme: () => void;
 
-  // 省スペース表示: オンの間はノードカードの幅を文字数に合わせて縮める
-  // （オフなら全カード一定幅）。タスク集中パネルから切り替える
-  compactCardWidth: boolean;
-  toggleCompactCardWidth: () => void;
+  // 省スペース表示: オンの間はツリーの列（深さごとの横位置）を揃えず、子を自分の親カードの
+  // すぐ右に置く（横位置を枝ごとに決める）。タスク集中パネルから切り替える。
+  // ※カード幅を文字数に合わせて縮める機能は常時オン
+  compactBranchLayout: boolean;
+  toggleCompactBranchLayout: () => void;
 
   projects: Project[];
   view: View;
@@ -994,10 +995,10 @@ export const useAppStore = create<AppState>()(
         }));
       },
 
-      compactCardWidth: true,
+      compactBranchLayout: false,
 
-      toggleCompactCardWidth: () => {
-        set((state) => ({ compactCardWidth: !state.compactCardWidth }));
+      toggleCompactBranchLayout: () => {
+        set((state) => ({ compactBranchLayout: !state.compactBranchLayout }));
       },
 
       projects: [],
@@ -1762,7 +1763,7 @@ export const useAppStore = create<AppState>()(
         selectedPath: state.selectedPath,
         collapsedNodeIds: state.collapsedNodeIds,
         theme: state.theme,
-        compactCardWidth: state.compactCardWidth,
+        compactBranchLayout: state.compactBranchLayout,
         isGuest: state.isGuest,
         rightPanel: {
           ...state.rightPanel,

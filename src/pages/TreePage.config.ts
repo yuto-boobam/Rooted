@@ -16,8 +16,9 @@ import type { TreeLayoutConfig } from '../lib/tree';
 /** カードサイズ・列間隔など、木構造レイアウト計算に渡す寸法設定。
  * 文字は11pxを保ちつつ、幅は200pxに抑え、長いタイトル・メモは2行折り返しで収める */
 export const TREE_LAYOUT_CONFIG: TreeLayoutConfig = {
-  // 子カードの列幅は「その列で一番広いカードの中身が収まる幅」に揃え、
-  // [minCardWidth, cardWidth] の範囲に収める（src/utils/nodeCardWidth.ts で見積もる）。
+  // 子カードの幅は中身が収まる幅を [minCardWidth, cardWidth] に収めたもの
+  // （src/utils/nodeCardWidth.ts で見積もる）。列を揃える表示では、列の位置は
+  // その列で一番広いカードで決まる。省スペース表示では列を揃えず枝ごとに決める。
   // 上限はタイトルが全角約14文字まで1行に入る幅（ペン・削除ボタンは選択時に右へ広げて置く）
   cardWidth: 200,
   minCardWidth: 120,

@@ -556,8 +556,8 @@ export function TreePage() {
     };
   }, []);
 
-  // 省スペース表示: オンなら列幅・カード幅を文字数に合わせて縮め、オフなら全カード一定幅
-  const compactCardWidth = useAppStore((state) => state.compactCardWidth);
+  // 省スペース表示: オンなら列を揃えず、子を親カードのすぐ右に置く（横位置を枝ごとに決める）
+  const compactBranchLayout = useAppStore((state) => state.compactBranchLayout);
 
   const desiredCardWidths = useMemo(
     () => (root ? estimateTreeCardWidths(root) : {}),
@@ -580,17 +580,20 @@ export function TreePage() {
       collapsedSet,
       nodeHeights,
       TREE_LAYOUT_CONFIG,
-      compactCardWidth ? desiredCardWidths : undefined,
-      // 省スペース表示中は、列の位置（列幅=列内の最大）はそのままに、各カード自身も
-      // 中身の幅まで縮める（右端はカードごとに揃わなくなる）
-      { perNodeWidth: compactCardWidth, extraWidths: selectedCardExtra },
+      desiredCardWidths,
+      // カードは常に中身の幅まで縮める（右端はカードごとに揃わない）
+      {
+        perNodeWidth: true,
+        extraWidths: selectedCardExtra,
+        branchRelativeX: compactBranchLayout,
+      },
     );
   }, [
     root,
     collapsedSet,
     nodeHeights,
     desiredCardWidths,
-    compactCardWidth,
+    compactBranchLayout,
     selectedCardExtra,
   ]);
 

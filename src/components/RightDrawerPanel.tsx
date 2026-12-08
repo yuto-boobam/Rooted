@@ -27,8 +27,10 @@ export default function RightDrawerPanel() {
 
     const theme = useAppStore((state) => state.theme);
     const toggleTheme = useAppStore((state) => state.toggleTheme);
-    const compactCardWidth = useAppStore((state) => state.compactCardWidth);
-    const toggleCompactCardWidth = useAppStore((state) => state.toggleCompactCardWidth);
+    const compactBranchLayout = useAppStore((state) => state.compactBranchLayout);
+    const toggleCompactBranchLayout = useAppStore(
+        (state) => state.toggleCompactBranchLayout,
+    );
 
     const rightPanel = useAppStore((state) => state.rightPanel);
     const drawerGuideStep = useAppStore((state) => state.drawerGuideStep);
@@ -250,14 +252,14 @@ export default function RightDrawerPanel() {
                             type="button"
                             style={{
                                 ...styles.copyStartButton,
-                                ...(compactCardWidth ? styles.toggleButtonOn : null),
+                                ...(compactBranchLayout ? styles.toggleButtonOn : null),
                             }}
-                            onClick={toggleCompactCardWidth}
-                            aria-pressed={compactCardWidth}
+                            onClick={toggleCompactBranchLayout}
+                            aria-pressed={compactBranchLayout}
                             title={
-                                compactCardWidth
-                                    ? '省スペース表示: オン（カードの幅を文字数に合わせて縮めています）'
-                                    : '省スペース表示: オフ（カードの幅を一定にしています）'
+                                compactBranchLayout
+                                    ? '省スペース表示: オン（列を揃えず、子タスクを親のすぐ右に並べています）'
+                                    : '省スペース表示: オフ（同じ階層のタスクを縦の列に揃えています）'
                             }
                         >
                             ↔ 省スペース

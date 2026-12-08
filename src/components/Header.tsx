@@ -95,8 +95,6 @@ export default function Header({
   const isDueDateBulkActive = useAppStore((state) => state.isDueDateBulkActive);
   const dueDateBulkTargetDate = useAppStore((state) => state.dueDateBulkTargetDate);
   const endDueDateBulkAction = useAppStore((state) => state.endDueDateBulkAction);
-  const isDemoEffectsEnabled = useAppStore((state) => state.isDemoEffectsEnabled);
-  const toggleDemoEffects = useAppStore((state) => state.toggleDemoEffects);
   const resetSampleTutorial = useAppStore((state) => state.resetSampleTutorial);
   const drawerGuideStep = useAppStore((state) => state.drawerGuideStep);
   const showGuideClosingMessage = useAppStore((state) => state.showGuideClosingMessage);
@@ -460,22 +458,6 @@ export default function Header({
               </button>
             )}
 
-            <button
-              type="button"
-              style={{
-                ...styles.demoEffectsButton,
-                ...(isDemoEffectsEnabled ? styles.demoEffectsButtonActive : {}),
-              }}
-              onClick={toggleDemoEffects}
-              title="デモ録画用の操作可視化演出（キー入力ポップ・クリック波紋）を切り替えます"
-              aria-pressed={isDemoEffectsEnabled}
-            >
-              <span>🎬</span>
-              <span style={styles.compactButtonText}>
-                演出{isDemoEffectsEnabled ? 'ON' : 'OFF'}
-              </span>
-            </button>
-
             <div
               style={{
                 position: 'relative',
@@ -831,26 +813,6 @@ const styles: Record<string, CSSProperties> = {
     fontWeight: 900,
     cursor: 'pointer',
     whiteSpace: 'nowrap',
-  },
-  demoEffectsButton: {
-    height: 32,
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 6,
-    borderRadius: 11,
-    border: '1px solid var(--border)',
-    background: 'var(--bg-elevated)',
-    color: 'var(--text-primary)',
-    padding: '0 9px',
-    fontSize: 12,
-    fontWeight: 900,
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-  },
-  demoEffectsButtonActive: {
-    borderColor: 'var(--accent-rose-border)',
-    background: 'var(--accent-rose-bg)',
-    color: 'var(--accent-rose-text)',
   },
   rightPanelButton: {
     height: 32,

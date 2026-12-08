@@ -28,6 +28,8 @@ export default function RightDrawerPanel() {
     const theme = useAppStore((state) => state.theme);
     const toggleTheme = useAppStore((state) => state.toggleTheme);
     const compactBranchLayout = useAppStore((state) => state.compactBranchLayout);
+    const isDemoEffectsEnabled = useAppStore((state) => state.isDemoEffectsEnabled);
+    const toggleDemoEffects = useAppStore((state) => state.toggleDemoEffects);
     const toggleCompactBranchLayout = useAppStore(
         (state) => state.toggleCompactBranchLayout,
     );
@@ -216,54 +218,12 @@ export default function RightDrawerPanel() {
                 }}
                 aria-hidden={!rightPanel.isOpen}
             >
+                {/* 見出し＋操作ボタンの行。パネルは「見出し・本文・下部」の3段グリッドなので、
+                    1段目に収まるよう1つの要素にまとめる */}
+                <div>
                 <header style={styles.drawerHeader}>
                     <div style={styles.drawerTitleGroup}>
                         <h2 style={styles.drawerTitle}>⚡ タスク集中パネル</h2>
-
-                        <button
-                            type="button"
-                            style={styles.themeToggleButton}
-                            onClick={toggleTheme}
-                            aria-label={
-                                theme === 'dark'
-                                    ? 'ライトモードに切り替え'
-                                    : 'ダークモードに切り替え'
-                            }
-                            title={
-                                theme === 'dark'
-                                    ? 'ライトモードに切り替え'
-                                    : 'ダークモードに切り替え'
-                            }
-                        >
-                            {theme === 'dark' ? '🌙' : '☀️'}
-                        </button>
-
-                        <button
-                            type="button"
-                            style={styles.copyStartButton}
-                            onClick={startCopyMode}
-                            disabled={!currentProject}
-                            title="複数のノードを選んでコピーします"
-                        >
-                            📋 コピー
-                        </button>
-
-                        <button
-                            type="button"
-                            style={{
-                                ...styles.copyStartButton,
-                                ...(compactBranchLayout ? styles.toggleButtonOn : null),
-                            }}
-                            onClick={toggleCompactBranchLayout}
-                            aria-pressed={compactBranchLayout}
-                            title={
-                                compactBranchLayout
-                                    ? '省スペース表示: オン（列を揃えず、子タスクを親のすぐ右に並べています）'
-                                    : '省スペース表示: オフ（同じ階層のタスクを縦の列に揃えています）'
-                            }
-                        >
-                            ↔ 省スペース
-                        </button>
                     </div>
 
                     <button
@@ -275,6 +235,68 @@ export default function RightDrawerPanel() {
                         ×
                     </button>
                 </header>
+
+                {/* 表示・操作の切り替えボタン（見出しの行に収まらないため1段下に並べる） */}
+                <div style={styles.drawerToolbar}>
+                    <button
+                        type="button"
+                        style={styles.themeToggleButton}
+                        onClick={toggleTheme}
+                        aria-label={
+                            theme === 'dark'
+                                ? 'ライトモードに切り替え'
+                                : 'ダークモードに切り替え'
+                        }
+                        title={
+                            theme === 'dark'
+                                ? 'ライトモードに切り替え'
+                                : 'ダークモードに切り替え'
+                        }
+                    >
+                        {theme === 'dark' ? '🌙' : '☀️'}
+                    </button>
+
+                    <button
+                        type="button"
+                        style={styles.copyStartButton}
+                        onClick={startCopyMode}
+                        disabled={!currentProject}
+                        title="複数のノードを選んでコピーします"
+                    >
+                        📋 コピー
+                    </button>
+
+                    <button
+                        type="button"
+                        style={{
+                            ...styles.copyStartButton,
+                            ...(compactBranchLayout ? styles.toggleButtonOn : null),
+                        }}
+                        onClick={toggleCompactBranchLayout}
+                        aria-pressed={compactBranchLayout}
+                        title={
+                            compactBranchLayout
+                                ? '省スペース表示: オン（列を揃えず、子タスクを親のすぐ右に並べています）'
+                                : '省スペース表示: オフ（同じ階層のタスクを縦の列に揃えています）'
+                        }
+                    >
+                        ↔ 省スペース
+                    </button>
+
+                    <button
+                        type="button"
+                        style={{
+                            ...styles.copyStartButton,
+                            ...(isDemoEffectsEnabled ? styles.demoEffectsButtonOn : null),
+                        }}
+                        onClick={toggleDemoEffects}
+                        aria-pressed={isDemoEffectsEnabled}
+                        title="デモ録画用の操作可視化演出（キー入力ポップ・クリック波紋）を切り替えます"
+                    >
+                        🎬 演出{isDemoEffectsEnabled ? 'ON' : 'OFF'}
+                    </button>
+                </div>
+                </div>
 
                 {!currentProject ? (
                     <div className="drawer-scroll" style={styles.drawerBody}>
@@ -1163,6 +1185,19 @@ const styles: Record<string, CSSProperties> = {
         lineHeight: 1,
     },
 
+    drawerToolbar: {
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 8,
+        padding: '8px 12px',
+        borderBottom: '1px solid var(--border)',
+    },
+    demoEffectsButtonOn: {
+        borderColor: 'var(--accent-rose-border)',
+        background: 'var(--accent-rose-bg)',
+        color: 'var(--accent-rose-text)',
+    },
     toggleButtonOn: {
         border: '1px solid var(--accent, #3b82f6)',
         background: 'rgba(59, 130, 246, 0.18)',

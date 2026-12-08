@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../store';
 import { Breadcrumb } from '../components/Breadcrumb';
 import { TaskNodeCard } from '../components/TaskNodeCard';
@@ -211,6 +211,85 @@ export function TreePage() {
     },
     [],
   );
+
+  // ── 背景を押したまま（パン中に）ホイールを回すと縮尺を変える
+  // 通常のホイールはこれまでどおり縦スクロールのまま残し、ボタンを押している間だけ
+  // ズームに切り替える。カーソル下の位置が動かないよう、ズーム後にスクロール位置を補正する
+  const wheelAnchorRef = useRef<{
+    contentX: number;
+    contentY: number;
+    viewX: number;
+    viewY: number;
+  } | null>(null);
+  const wheelDeltaRef = useRef(0);
+  const zoomRef = useRef(zoom);
+  useEffect(() => {
+    zoomRef.current = zoom;
+  }, [zoom]);
+
+  useEffect(() => {
+    const scrollEl = scrollRef.current;
+    if (!scrollEl) return;
+
+    // 1ノッチ（約100px）で ZOOM_STEP 1段分。トラックパッドの細かいイベントは
+    // 積算して、一定量たまるごとに1段だけ動かす
+    const DELTA_PER_STEP = 100;
+
+    const handleWheel = (event: WheelEvent) => {
+      if (!panStateRef.current) return;
+      // passive: false で登録しているので、ページのスクロールを止められる
+      event.preventDefault();
+
+      const deltaPx = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaY;
+      wheelDeltaRef.current += deltaPx;
+      const steps = Math.trunc(wheelDeltaRef.current / DELTA_PER_STEP);
+      if (steps === 0) return;
+      wheelDeltaRef.current -= steps * DELTA_PER_STEP;
+
+      const currentZoom = zoomRef.current;
+      // 下に回す（deltaY > 0）と縮小、上に回すと拡大
+      const nextZoom = clampZoom(currentZoom - steps * ZOOM_STEP);
+      if (nextZoom === currentZoom) return;
+
+      const rect = scrollEl.getBoundingClientRect();
+      const viewX = event.clientX - rect.left;
+      const viewY = event.clientY - rect.top;
+      wheelAnchorRef.current = {
+        contentX: (scrollEl.scrollLeft + viewX) / currentZoom,
+        contentY: (scrollEl.scrollTop + viewY) / currentZoom,
+        viewX,
+        viewY,
+      };
+      zoomRef.current = nextZoom;
+      setZoom(nextZoom);
+    };
+
+    scrollEl.addEventListener('wheel', handleWheel, { passive: false });
+    return () => scrollEl.removeEventListener('wheel', handleWheel);
+    // プロジェクト読込前は早期returnでスクロール領域自体が無いので、
+    // ツリーが描画されてから（rootIdが決まってから）登録し直す
+  }, [rootId]);
+
+  // ホイールズーム後、描画サイズが変わった直後（画面に出る前）にスクロール位置を補正する
+  useLayoutEffect(() => {
+    const anchor = wheelAnchorRef.current;
+    const scrollEl = scrollRef.current;
+    if (!anchor || !scrollEl) return;
+    wheelAnchorRef.current = null;
+
+    scrollEl.scrollLeft = anchor.contentX * zoom - anchor.viewX;
+    scrollEl.scrollTop = anchor.contentY * zoom - anchor.viewY;
+
+    // パンの基準点を今の位置に取り直す。古い基準のままだと、次にマウスを
+    // 動かした瞬間にズーム前のスクロール位置へ引き戻されてしまう
+    const panState = panStateRef.current;
+    if (panState) {
+      panState.scrollLeft = scrollEl.scrollLeft;
+      panState.scrollTop = scrollEl.scrollTop;
+      panState.startX = anchor.viewX + scrollEl.getBoundingClientRect().left;
+      panState.startY = anchor.viewY + scrollEl.getBoundingClientRect().top;
+    }
+  }, [zoom]);
 
   // モーダルを開くヘルパー
   const openChildModal = useCallback((targetId: string) => {
@@ -1262,6 +1341,11 @@ function DropZone({
 // 画面比率（ズーム）バー: PowerPointなどの下部ズームバーに相当
 // ────────────────────────────────────────────────────────────
 
+/** ズーム値を許容範囲に収め、小数第2位で丸める（浮動小数の誤差で 0.30000004 等にならないように） */
+function clampZoom(value: number) {
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(value * 100) / 100));
+}
+
 function ZoomBar({
   zoom,
   onChange,
@@ -1269,8 +1353,7 @@ function ZoomBar({
   zoom: number;
   onChange: (zoom: number) => void;
 }) {
-  const clamp = (value: number) =>
-    Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(value * 100) / 100));
+  const clamp = clampZoom;
 
   return (
     <div

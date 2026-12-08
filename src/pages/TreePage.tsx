@@ -162,8 +162,14 @@ export function TreePage() {
 
   const handleCanvasMouseDown = useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {
-      // カード・ドロップゾーンなど背景以外の要素上では発火させない
-      if (event.target !== event.currentTarget) return;
+      // カードなど背景以外の要素上では発火させない。ただしノード間の上下の隙間に
+      // 置いているドロップゾーン（ドラッグ中のノードを受け取るだけの透明な要素）は
+      // 背景として扱う。除外すると、そこが「カードでも背景でもない、押しても何も
+      // 起きない空間」になってしまうため
+      const target = event.target as HTMLElement;
+      const isBackground =
+        target === event.currentTarget || target.closest('[data-drop-zone]') !== null;
+      if (!isBackground) return;
       if (event.button !== 0) return;
 
       const scrollEl = scrollRef.current;
@@ -945,6 +951,7 @@ export function TreePage() {
               {layout?.dropZones.map((dropZone) => (
                 <div
                   key={dropZone.key}
+                  data-drop-zone
                   style={{
                     position: 'absolute',
                     left: CANVAS_PADDING + dropZone.x,

@@ -25,6 +25,7 @@ describe('computeTreeLayout', () => {
       x: 0,
       y: 0,
       height: CONFIG.defaultRootHeight,
+      width: CONFIG.rootWidth,
     });
     expect(layout.width).toBe(CONFIG.rootWidth);
     expect(layout.height).toBe(CONFIG.defaultRootHeight);
@@ -38,23 +39,24 @@ describe('computeTreeLayout', () => {
     const layout = computeTreeLayout(root, new Set(), heights, CONFIG);
 
     // 子は depthX(1) = rootWidth + gapX = 190 の列に縦積みされる
-    expect(layout.positions.get('a')).toEqual({ x: 190, y: 10, height: 50 });
-    expect(layout.positions.get('b')).toEqual({ x: 190, y: 70, height: 60 });
+    expect(layout.positions.get('a')).toEqual({ x: 190, y: 10, height: 50, width: 200 });
+    expect(layout.positions.get('b')).toEqual({ x: 190, y: 70, height: 60, width: 200 });
 
     // ルートは最初と最後の子の中心 (67.5) から自分の高さの半分を引いた位置
     expect(layout.positions.get('root')).toEqual({
       x: 0,
       y: 27.5,
       height: 80,
+      width: CONFIG.rootWidth,
     });
 
     expect(layout.width).toBe(190 + CONFIG.cardWidth);
     expect(layout.height).toBe(140); // 子の合計(110) + ドロップゾーン3枠分(30)
 
     expect(layout.dropZones).toEqual([
-      { key: 'root-0', parentId: 'root', insertIndex: 0, x: 190, y: 0 },
-      { key: 'root-1', parentId: 'root', insertIndex: 1, x: 190, y: 60 },
-      { key: 'root-2', parentId: 'root', insertIndex: 2, x: 190, y: 130 },
+      { key: 'root-0', parentId: 'root', insertIndex: 0, x: 190, y: 0, width: 200 },
+      { key: 'root-1', parentId: 'root', insertIndex: 1, x: 190, y: 60, width: 200 },
+      { key: 'root-2', parentId: 'root', insertIndex: 2, x: 190, y: 130, width: 200 },
     ]);
   });
 
@@ -66,7 +68,7 @@ describe('computeTreeLayout', () => {
 
     expect(layout.positions.has('c1')).toBe(false);
     expect(layout.positions.has('c2')).toBe(false);
-    expect(layout.positions.get('p')).toEqual({ x: 190, y: 15, height: 50 });
+    expect(layout.positions.get('p')).toEqual({ x: 190, y: 15, height: 50, width: 200 });
 
     // pの子は無視されるため、rootの直接の子(=p)1個分のドロップゾーンしか作られない
     expect(layout.dropZones).toHaveLength(2);
@@ -95,5 +97,44 @@ describe('computeTreeLayout', () => {
     expect(layout.positions.get('a')?.x).toBe(depth1X);
     expect(layout.positions.get('a1')?.x).toBe(depth2X);
     expect(layout.width).toBe(depth2X + CONFIG.cardWidth);
+  });
+
+  describe('列ごとの幅（desiredWidths）', () => {
+    const WIDTH_CONFIG: TreeLayoutConfig = { ...CONFIG, minCardWidth: 100 };
+
+    it('列幅はその列で一番広いノードに揃い、同じ列のカードは同じ幅になる', () => {
+      const root = node('root', [node('a', [node('a1')]), node('b')]);
+      const desired = { a: 120, b: 160, a1: 110 };
+
+      const layout = computeTreeLayout(root, new Set(), {}, WIDTH_CONFIG, desired);
+
+      expect(layout.columnWidths).toEqual([CONFIG.rootWidth, 160, 110]);
+      expect(layout.positions.get('a')?.width).toBe(160);
+      expect(layout.positions.get('b')?.width).toBe(160);
+      // 2列目のx座標は、狭まった1列目の幅を基準に積み上がる
+      expect(layout.positions.get('a1')?.x).toBe(190 + 160 + CONFIG.gapX);
+      expect(layout.width).toBe(190 + 160 + CONFIG.gapX + 110);
+      // ドロップゾーンも差し込み先の列幅に揃う
+      expect(layout.dropZones.every((zone) => zone.width === (zone.parentId === 'root' ? 160 : 110))).toBe(true);
+    });
+
+    it('希望幅は [minCardWidth, cardWidth] に収められる', () => {
+      const root = node('root', [node('a', [node('a1')])]);
+      const desired = { a: 30, a1: 999 };
+
+      const layout = computeTreeLayout(root, new Set(), {}, WIDTH_CONFIG, desired);
+
+      expect(layout.columnWidths).toEqual([CONFIG.rootWidth, 100, CONFIG.cardWidth]);
+    });
+
+    it('閉じているノードの子孫は列幅の計算に含めない', () => {
+      const root = node('root', [node('p', [node('wide1'), node('wide2')])]);
+      const desired = { p: 120, wide1: 200, wide2: 200 };
+
+      const layout = computeTreeLayout(root, new Set(['p']), {}, WIDTH_CONFIG, desired);
+
+      expect(layout.columnWidths).toEqual([CONFIG.rootWidth, 120]);
+      expect(layout.width).toBe(190 + 120);
+    });
   });
 });

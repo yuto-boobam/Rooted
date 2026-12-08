@@ -18,6 +18,7 @@ import {
   type TreeColumn,
 } from '../lib/tree';
 import { SAMPLE_PROJECT_ID, TUTORIAL_NODE_ID } from '../data/guestSampleProject';
+import { estimateTreeCardWidths, resetNodeCardWidthCache } from '../utils/nodeCardWidth';
 import { GuideConnector, type GuideTargetAnchor } from '../components/GuideConnector';
 import {
   hasGuestFinishedDrawerGuide,
@@ -41,8 +42,8 @@ type DraggedNodeData = {
 };
 
 const {
-  cardWidth: CARD_WIDTH,
   rootWidth: ROOT_WIDTH,
+  minCardWidth: MIN_CARD_WIDTH = TREE_LAYOUT_CONFIG.cardWidth,
   dropZoneHeight: DROP_ZONE_HEIGHT,
 } = TREE_LAYOUT_CONFIG;
 
@@ -540,10 +541,51 @@ export function TreePage() {
   // ── 各ノードの実測高さから座標を計算（子ノード群の中心に親を合わせる）
   const nodeHeights = useNodeHeights(zoom);
 
+  // ── 列ごとの幅: 各カードの中身が収まる幅を文字幅から見積もり、列内の最大値に揃える。
+  // Webフォントの読み込みが終わると文字幅が変わるため、その時点で測り直す
+  const [fontsLoadedTick, setFontsLoadedTick] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    document.fonts?.ready.then(() => {
+      if (cancelled) return;
+      resetNodeCardWidthCache();
+      setFontsLoadedTick((tick) => tick + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // 省スペース表示: オンなら列幅・カード幅を文字数に合わせて縮め、オフなら全カード一定幅
+  const compactCardWidth = useAppStore((state) => state.compactCardWidth);
+
+  const desiredCardWidths = useMemo(
+    () => (root ? estimateTreeCardWidths(root) : {}),
+    // fontsLoadedTick はフォント読み込み後の再計測用
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [root, fontsLoadedTick],
+  );
+
   const layout = useMemo(() => {
     if (!root) return null;
-    return computeTreeLayout(root, collapsedSet, nodeHeights, TREE_LAYOUT_CONFIG);
-  }, [root, collapsedSet, nodeHeights]);
+    return computeTreeLayout(
+      root,
+      collapsedSet,
+      nodeHeights,
+      TREE_LAYOUT_CONFIG,
+      compactCardWidth ? desiredCardWidths : undefined,
+    );
+  }, [root, collapsedSet, nodeHeights, desiredCardWidths, compactCardWidth]);
+
+  // 省スペース表示中は、列の位置（列幅=列内の最大）はそのままに、各カード自身も
+  // 中身の幅まで縮める（右端はカードごとに揃わなくなる）
+  const cardWidthOf = (id: string, columnWidth: number) =>
+    compactCardWidth
+      ? Math.min(
+          columnWidth,
+          Math.max(MIN_CARD_WIDTH, desiredCardWidths[id] ?? columnWidth),
+        )
+      : columnWidth;
 
   // ── ノードの開閉に伴う「現れる/消える」アニメーション
   const { exitingNodes, enteringNodes } = useTreeExpandAnimation(
@@ -612,7 +654,7 @@ export function TreePage() {
           兄弟タスク追加
         </span>
         <span>
-          ダブルクリックでタイトル・メモを編集 / カードをドラッグで並び替え /
+          ダブルクリックで書いてあるタイトル・メモを編集 / ペンボタンで概要メモの追加も / カードをドラッグで並び替え /
           背景をドラッグで画面移動
         </span>
       </div>
@@ -682,8 +724,12 @@ export function TreePage() {
                 left: 0,
                 width: (layout?.width ?? 0) + CANVAS_PADDING * 2 + DRAWER_RESERVED_WIDTH / zoom,
                 height: (layout?.height ?? 0) + CANVAS_PADDING * 2,
-                transform: `scale(${zoom})`,
-                transformOrigin: 'top left',
+                // transform: scale() は等倍で描いた文字を後から縮小するため、縮小時に
+                // 文字がにじむ。CSS zoom はその倍率でレイアウト・フォント描画をやり直す
+                // ので、どの倍率でも文字がくっきり表示される。子孫要素の
+                // getBoundingClientRect() はtransform時と同じく「画面上の見た目の値」を
+                // 返すため、接続線等の「実測値 ÷ zoom」の座標計算はそのまま使える
+                zoom,
                 cursor: isPanning ? 'grabbing' : 'grab',
                 userSelect: isPanning ? 'none' : undefined,
               }}
@@ -773,7 +819,7 @@ export function TreePage() {
                         position: 'absolute',
                         left: CANVAS_PADDING,
                         top: CANVAS_PADDING,
-                        width: CARD_WIDTH,
+                        width: cardWidthOf(node.id, pos.width),
                         transform: `translate(${renderPos.x}px, ${renderPos.y}px)`,
                         transition: 'transform 220ms ease',
                       }}
@@ -841,7 +887,7 @@ export function TreePage() {
                         position: 'absolute',
                         left: CANVAS_PADDING,
                         top: CANVAS_PADDING,
-                        width: CARD_WIDTH,
+                        width: cardWidthOf(id, pos.width),
                         transform: `translate(${pos.x}px, ${pos.y}px)`,
                         transition: `transform ${EXIT_TRANSITION_MS}ms ease, opacity ${EXIT_TRANSITION_MS}ms ease`,
                         opacity: 0,
@@ -894,7 +940,7 @@ export function TreePage() {
                     position: 'absolute',
                     left: CANVAS_PADDING + dropZone.x,
                     top: CANVAS_PADDING + dropZone.y,
-                    width: CARD_WIDTH,
+                    width: dropZone.width,
                     height: DROP_ZONE_HEIGHT,
                   }}
                 >

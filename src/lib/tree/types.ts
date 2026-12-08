@@ -7,7 +7,8 @@ export type TreeNodeLike = {
   children: TreeNodeLike[];
 };
 
-export type NodePosition = { x: number; y: number; height: number };
+/** width はそのノードが属する列の幅（同じ列のカードは同じ幅に揃う） */
+export type NodePosition = { x: number; y: number; height: number; width: number };
 
 export type DropZoneSpec = {
   key: string;
@@ -15,11 +16,14 @@ export type DropZoneSpec = {
   insertIndex: number;
   x: number;
   y: number;
+  width: number;
 };
 
 export type TreeLayout = {
   positions: Map<string, NodePosition>;
   dropZones: DropZoneSpec[];
+  /** 深さごとの列幅（index 0 がルート） */
+  columnWidths: number[];
   width: number;
   height: number;
 };
@@ -32,7 +36,10 @@ export type TreeColumn<T extends TreeNodeLike> = {
 
 /** カードサイズ・間隔などレイアウト計算に必要な寸法設定 */
 export type TreeLayoutConfig = {
+  /** 子カードの列幅の上限（希望幅が渡されない場合はこの幅で固定） */
   cardWidth: number;
+  /** 希望幅を渡した場合の列幅の下限。省略時は cardWidth（=列幅固定） */
+  minCardWidth?: number;
   rootWidth: number;
   gapX: number;
   dropZoneHeight: number;

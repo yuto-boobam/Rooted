@@ -616,7 +616,6 @@ export function TreePage() {
       {/* ── 共通ヘッダー */}
       <Header
         onLogoClick={goToDashboard}
-        rightSlot={<ZoomBar zoom={zoom} onChange={setZoom} />}
         breadcrumbsSlot={
           <Breadcrumb
             items={breadcrumbItems}
@@ -971,6 +970,20 @@ export function TreePage() {
               ))}
             </div>
           </div>
+      </div>
+
+      {/* ── 画面比率（ズーム）バー: 画面右下に常に固定表示する。
+          z-indexはツリーのカード(10)より上、タスク追加モーダル(50)・ヘッダーのポップアップ
+          (59〜)・タスク集中パネル(700)より下にする（パネルを開いている間はその下に隠れる） */}
+      <div
+        style={{
+          position: 'fixed',
+          right: 16,
+          bottom: 16,
+          zIndex: 40,
+        }}
+      >
+        <ZoomBar zoom={zoom} onChange={setZoom} />
       </div>
 
       {/* ── タスク追加モーダル */}

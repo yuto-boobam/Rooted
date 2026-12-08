@@ -137,4 +137,90 @@ describe('computeTreeLayout', () => {
       expect(layout.width).toBe(190 + 120);
     });
   });
+  describe('カードごとの幅・はみ出し（options）', () => {
+    const WIDTH_CONFIG: TreeLayoutConfig = { ...CONFIG, minCardWidth: 100 };
+
+    it('perNodeWidth なら各カードは自分の希望幅になり、列の位置は列内の最大幅で決まる', () => {
+      const root = node('root', [node('a', [node('a1')]), node('b')]);
+      const desired = { a: 120, b: 160, a1: 110 };
+
+      const layout = computeTreeLayout(root, new Set(), {}, WIDTH_CONFIG, desired, {
+        perNodeWidth: true,
+      });
+
+      expect(layout.positions.get('a')?.width).toBe(120);
+      expect(layout.positions.get('b')?.width).toBe(160);
+      expect(layout.positions.get('a1')?.x).toBe(190 + 160 + CONFIG.gapX);
+    });
+
+    it('extraWidths で右へはみ出すカードがあると、その分だけ右側の列が後ろへずれる', () => {
+      const root = node('root', [node('a', [node('a1')]), node('b')]);
+      const desired = { a: 120, b: 160, a1: 110 };
+
+      // a(120) が 50 はみ出す → 列の右端は 170（列幅160より右）
+      const layout = computeTreeLayout(root, new Set(), {}, WIDTH_CONFIG, desired, {
+        perNodeWidth: true,
+        extraWidths: { a: 50 },
+      });
+
+      expect(layout.positions.get('a1')?.x).toBe(190 + 170 + CONFIG.gapX);
+      // はみ出しても列幅以内に収まるなら列はずれない
+      const inside = computeTreeLayout(root, new Set(), {}, WIDTH_CONFIG, desired, {
+        perNodeWidth: true,
+        extraWidths: { a: 30 },
+      });
+      expect(inside.positions.get('a1')?.x).toBe(190 + 160 + CONFIG.gapX);
+    });
+
+    it('ルートのはみ出しも1列目をずらし、最終列のはみ出しは全体幅に含める', () => {
+      const root = node('root', [node('a')]);
+
+      const layout = computeTreeLayout(root, new Set(), {}, CONFIG, undefined, {
+        extraWidths: { root: 10, a: 20 },
+      });
+
+      expect(layout.positions.get('a')?.x).toBe(CONFIG.rootWidth + 10 + CONFIG.gapX);
+      expect(layout.width).toBe(CONFIG.rootWidth + 10 + CONFIG.gapX + CONFIG.cardWidth + 20);
+    });
+  });
+  describe('枝ごとの横位置（branchRelativeX）', () => {
+    const WIDTH_CONFIG: TreeLayoutConfig = { ...CONFIG, minCardWidth: 100 };
+
+    it('子は列に揃わず、自分の親カードの右端から gapX 離れた位置に置かれる', () => {
+      const root = node('root', [node('a', [node('a1')]), node('b', [node('b1')])]);
+      const desired = { a: 120, b: 180, a1: 110, b1: 100 };
+
+      const layout = computeTreeLayout(root, new Set(), {}, WIDTH_CONFIG, desired, {
+        perNodeWidth: true,
+        branchRelativeX: true,
+      });
+
+      const depth1X = CONFIG.rootWidth + CONFIG.gapX; // 190
+      expect(layout.positions.get('a')?.x).toBe(depth1X);
+      expect(layout.positions.get('b')?.x).toBe(depth1X);
+      // 同じ深さでも、親の幅によって横位置が変わる
+      expect(layout.positions.get('a1')?.x).toBe(depth1X + 120 + CONFIG.gapX);
+      expect(layout.positions.get('b1')?.x).toBe(depth1X + 180 + CONFIG.gapX);
+      // 全体幅は一番右に出るカードの右端
+      expect(layout.width).toBe(depth1X + 180 + CONFIG.gapX + 100);
+      // ドロップゾーンも親ごとの子の位置に揃う
+      const zoneA = layout.dropZones.find((zone) => zone.parentId === 'a');
+      expect(zoneA?.x).toBe(depth1X + 120 + CONFIG.gapX);
+    });
+
+    it('親のはみ出し（extraWidths）の分だけ、その枝の子だけが右へずれる', () => {
+      const root = node('root', [node('a', [node('a1')]), node('b', [node('b1')])]);
+      const desired = { a: 120, b: 120, a1: 110, b1: 110 };
+
+      const layout = computeTreeLayout(root, new Set(), {}, WIDTH_CONFIG, desired, {
+        perNodeWidth: true,
+        branchRelativeX: true,
+        extraWidths: { a: 30 },
+      });
+
+      const depth1X = CONFIG.rootWidth + CONFIG.gapX;
+      expect(layout.positions.get('a1')?.x).toBe(depth1X + 120 + 30 + CONFIG.gapX);
+      expect(layout.positions.get('b1')?.x).toBe(depth1X + 120 + CONFIG.gapX);
+    });
+  });
 });

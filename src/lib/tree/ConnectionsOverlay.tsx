@@ -130,13 +130,30 @@ export function ConnectionsOverlay<T extends TreeNodeLike>({
       // すべてlayoutの再計算を経由するため、依存配列のlayoutが変わればeffectごと再始動する。
       if (idleFrameCount < idleFrames) {
         animationFrameId = requestAnimationFrame(updateLines);
+      } else {
+        animationFrameId = 0;
       }
     };
 
     animationFrameId = requestAnimationFrame(updateLines);
 
+    // layoutを経由しないカードのサイズ変化（選択時にカードが右へ広がる、編集欄が
+    // 開くなど）でも線を追従させるため、カードのリサイズを検知したら止まっている
+    // ポーリングを再開する
+    const restart = () => {
+      idleFrameCount = 0;
+      if (animationFrameId === 0) {
+        animationFrameId = requestAnimationFrame(updateLines);
+      }
+    };
+    const resizeObserver = new ResizeObserver(restart);
+    document
+      .querySelectorAll(`[id^="${idPrefix}"]`)
+      .forEach((element) => resizeObserver.observe(element));
+
     return () => {
       cancelAnimationFrame(animationFrameId);
+      resizeObserver.disconnect();
     };
   }, [columns, zoom, layout, idPrefix, idleFrames]);
 

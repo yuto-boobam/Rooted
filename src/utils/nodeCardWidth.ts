@@ -14,8 +14,9 @@ import { applyManualLineBreaks } from './textDisplay';
 const FONT_SIZE = 11;
 /** 枠線(1px×2) + 左右padding(11.2px×2) */
 const CARD_CHROME = 2 + 11.2 * 2;
-/** タイトル行の文字以外: チェックボックス15 + gap6.4 + 編集(ペン)ボタン(gap6.4+18) + 削除ボタン(gap6.4+18) */
-const TITLE_ROW_EXTRA = 15 + 6.4 + (6.4 + 18) + (6.4 + 18);
+/** タイトル行の文字以外: チェックボックス15 + gap6.4
+ * （ペン・削除ボタンは選択時にカードを右へ広げて置くため、ここには含めない） */
+const TITLE_ROW_EXTRA = 15 + 6.4;
 /** 期限行の文字以外: 絵文字(10px)のおおよその幅 + gap3.2 */
 const DUE_ROW_EXTRA = 13 + 3.2;
 /** 進捗行: 「100%」+ gap6.4 + 進捗バーとして最低限見せたい長さ */

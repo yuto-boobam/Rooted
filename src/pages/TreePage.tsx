@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../store';
 import { Breadcrumb } from '../components/Breadcrumb';
 import { TaskNodeCard } from '../components/TaskNodeCard';
+import { selectedCardExtraWidth } from '../components/nodeCardActions';
 import { NewTaskModal } from '../components/NewTaskModal';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import Header from '../components/Header';
@@ -43,7 +44,6 @@ type DraggedNodeData = {
 
 const {
   rootWidth: ROOT_WIDTH,
-  minCardWidth: MIN_CARD_WIDTH = TREE_LAYOUT_CONFIG.cardWidth,
   dropZoneHeight: DROP_ZONE_HEIGHT,
 } = TREE_LAYOUT_CONFIG;
 
@@ -162,8 +162,14 @@ export function TreePage() {
 
   const handleCanvasMouseDown = useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {
-      // カード・ドロップゾーンなど背景以外の要素上では発火させない
-      if (event.target !== event.currentTarget) return;
+      // カードなど背景以外の要素上では発火させない。ただしノード間の上下の隙間に
+      // 置いているドロップゾーン（ドラッグ中のノードを受け取るだけの透明な要素）は
+      // 背景として扱う。除外すると、そこが「カードでも背景でもない、押しても何も
+      // 起きない空間」になってしまうため
+      const target = event.target as HTMLElement;
+      const isBackground =
+        target === event.currentTarget || target.closest('[data-drop-zone]') !== null;
+      if (!isBackground) return;
       if (event.button !== 0) return;
 
       const scrollEl = scrollRef.current;
@@ -556,8 +562,8 @@ export function TreePage() {
     };
   }, []);
 
-  // 省スペース表示: オンなら列幅・カード幅を文字数に合わせて縮め、オフなら全カード一定幅
-  const compactCardWidth = useAppStore((state) => state.compactCardWidth);
+  // 省スペース表示: オンなら列を揃えず、子を親カードのすぐ右に置く（横位置を枝ごとに決める）
+  const compactBranchLayout = useAppStore((state) => state.compactBranchLayout);
 
   const desiredCardWidths = useMemo(
     () => (root ? estimateTreeCardWidths(root) : {}),
@@ -566,6 +572,13 @@ export function TreePage() {
     [root, fontsLoadedTick],
   );
 
+  // 選択中のカードは右へ広がってペン・削除ボタンを置く（TaskNodeCard）。広がった分だけ
+  // 右側の列をずらし、そのカードから子へ伸びる接続線が隠れないようにする
+  const selectedCardExtra = useMemo<Record<string, number> | undefined>(() => {
+    if (!root || !lastSelectedId || activeSelectionMode) return undefined;
+    return { [lastSelectedId]: selectedCardExtraWidth(lastSelectedId === root.id) };
+  }, [root, lastSelectedId, activeSelectionMode]);
+
   const layout = useMemo(() => {
     if (!root) return null;
     return computeTreeLayout(
@@ -573,19 +586,22 @@ export function TreePage() {
       collapsedSet,
       nodeHeights,
       TREE_LAYOUT_CONFIG,
-      compactCardWidth ? desiredCardWidths : undefined,
+      desiredCardWidths,
+      // カードは常に中身の幅まで縮める（右端はカードごとに揃わない）
+      {
+        perNodeWidth: true,
+        extraWidths: selectedCardExtra,
+        branchRelativeX: compactBranchLayout,
+      },
     );
-  }, [root, collapsedSet, nodeHeights, desiredCardWidths, compactCardWidth]);
-
-  // 省スペース表示中は、列の位置（列幅=列内の最大）はそのままに、各カード自身も
-  // 中身の幅まで縮める（右端はカードごとに揃わなくなる）
-  const cardWidthOf = (id: string, columnWidth: number) =>
-    compactCardWidth
-      ? Math.min(
-          columnWidth,
-          Math.max(MIN_CARD_WIDTH, desiredCardWidths[id] ?? columnWidth),
-        )
-      : columnWidth;
+  }, [
+    root,
+    collapsedSet,
+    nodeHeights,
+    desiredCardWidths,
+    compactBranchLayout,
+    selectedCardExtra,
+  ]);
 
   // ── ノードの開閉に伴う「現れる/消える」アニメーション
   const { exitingNodes, enteringNodes } = useTreeExpandAnimation(
@@ -606,7 +622,6 @@ export function TreePage() {
       {/* ── 共通ヘッダー */}
       <Header
         onLogoClick={goToDashboard}
-        rightSlot={<ZoomBar zoom={zoom} onChange={setZoom} />}
         breadcrumbsSlot={
           <Breadcrumb
             items={breadcrumbItems}
@@ -819,7 +834,7 @@ export function TreePage() {
                         position: 'absolute',
                         left: CANVAS_PADDING,
                         top: CANVAS_PADDING,
-                        width: cardWidthOf(node.id, pos.width),
+                        width: pos.width,
                         transform: `translate(${renderPos.x}px, ${renderPos.y}px)`,
                         transition: 'transform 220ms ease',
                       }}
@@ -887,7 +902,7 @@ export function TreePage() {
                         position: 'absolute',
                         left: CANVAS_PADDING,
                         top: CANVAS_PADDING,
-                        width: cardWidthOf(id, pos.width),
+                        width: pos.width,
                         transform: `translate(${pos.x}px, ${pos.y}px)`,
                         transition: `transform ${EXIT_TRANSITION_MS}ms ease, opacity ${EXIT_TRANSITION_MS}ms ease`,
                         opacity: 0,
@@ -936,6 +951,7 @@ export function TreePage() {
               {layout?.dropZones.map((dropZone) => (
                 <div
                   key={dropZone.key}
+                  data-drop-zone
                   style={{
                     position: 'absolute',
                     left: CANVAS_PADDING + dropZone.x,
@@ -961,6 +977,20 @@ export function TreePage() {
               ))}
             </div>
           </div>
+      </div>
+
+      {/* ── 画面比率（ズーム）バー: 画面右下に常に固定表示する。
+          z-indexはツリーのカード(10)より上、タスク追加モーダル(50)・ヘッダーのポップアップ
+          (59〜)・タスク集中パネル(700)より下にする（パネルを開いている間はその下に隠れる） */}
+      <div
+        style={{
+          position: 'fixed',
+          right: 16,
+          bottom: 16,
+          zIndex: 40,
+        }}
+      >
+        <ZoomBar zoom={zoom} onChange={setZoom} />
       </div>
 
       {/* ── タスク追加モーダル */}

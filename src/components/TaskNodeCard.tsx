@@ -5,18 +5,15 @@ import { getDueUrgencyColors } from '../utils/dueDateColor';
 import { daysUntil, formatDueDateShort } from '../utils/dueDate';
 import { applyManualLineBreaks } from '../utils/textDisplay';
 import { TREE_LAYOUT_CONFIG } from '../pages/TreePage.config';
+import {
+  ACTION_BUTTON_GAP,
+  ACTION_ICON_BUTTON_STYLE,
+  ACTION_RIGHT_INSET,
+  selectedCardExtraWidth,
+} from './nodeCardActions';
 
 const { rootWidth: ROOT_WIDTH, defaultRootHeight: ROOT_HEIGHT } =
   TREE_LAYOUT_CONFIG;
-
-/** タイトル行のペン（編集）・削除ボタン。アイコンを大きくしつつ、上下の負マージンで
- * タイトル行（チェックボックス基準の高さ15.8px）より高くならないようにしている。
- * 幅を変えたら src/utils/nodeCardWidth.ts の TITLE_ROW_EXTRA も合わせること */
-const ACTION_ICON_BUTTON_STYLE: React.CSSProperties = {
-  width: 18,
-  height: 18,
-  margin: '-1.1px 0',
-};
 
 /** 入力欄にフォーカスし、カーソルを文字の末尾に置く（編集開始時に先頭へ置かれて
  * 末尾までクリックし直す手間をなくすため） */
@@ -169,6 +166,14 @@ export function TaskNodeCard({
   const isLeaf = node.children.length === 0;
   const progress = node.progress;
 
+  // ── 選択時だけ右へ広げて置くボタン（削除はルート以外）。ペンは編集モード中は
+  // 押せないよう隠すが、カードの幅が変わらないよう場所は残す
+  const showActions = isSelected && !selectionMode;
+  const showEditButton = showActions;
+  const showDeleteButton = showActions && !isRoot;
+  const basePaddingRight = isRoot ? 14 : 11.2;
+  const actionExtra = showActions ? selectedCardExtraWidth(isRoot) : 0;
+
   // ── キーボード操作（タイトル編集中）
   const handleTitleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (isEditMode) {
@@ -300,6 +305,7 @@ export function TaskNodeCard({
         gap: isRoot ? 6.4 : 4,
         borderRadius: isRoot ? 14 : 9.6,
         padding: isRoot ? '13px 14px' : '7px 11.2px',
+        paddingRight: basePaddingRight + actionExtra,
         background: isSelected
           ? `${accentColor}10`
           : isRoot
@@ -310,7 +316,11 @@ export function TaskNodeCard({
         // 子カードは中身の分だけの高さにする（レイアウト用の既定高さを最小値に流用すると
         // 中身の少ないカードに空白ができるため）。ルートは存在感を出すため最小高さを残す
         minHeight: !node.completed && isRoot ? ROOT_HEIGHT : undefined,
-        width: isRoot ? ROOT_WIDTH : '100%',
+        width: isRoot
+          ? ROOT_WIDTH + actionExtra
+          : actionExtra > 0
+            ? `calc(100% + ${actionExtra}px)`
+            : '100%',
       }}
     >
       {isBulkSelected && selectionModeColor && (
@@ -457,48 +467,58 @@ export function TaskNodeCard({
           </div>
         )}
 
-        {/* 編集ボタン（ペン）: 選択中のノードだけ表示。非選択時も場所は確保しておき、
-            選択した瞬間にタイトルの折り返し（=カードの高さ・ツリーの配置）が変わらないようにする */}
-        {!selectionMode && (
-          <button
-            type="button"
-            className="btn-icon flex-shrink-0"
+        {/* ペン（編集）・削除ボタン: 選択中だけ、右へ広げた部分に絶対配置する */}
+        {(showEditButton || showDeleteButton) && (
+          <div
             style={{
-              ...ACTION_ICON_BUTTON_STYLE,
-              opacity: isSelected && !isEditMode ? 1 : 0,
-              pointerEvents: isSelected && !isEditMode ? 'auto' : 'none',
+              position: 'absolute',
+              top: (isRoot ? 13 : 7) - 1.1,
+              right: ACTION_RIGHT_INSET,
+              display: 'flex',
+              gap: ACTION_BUTTON_GAP,
             }}
-            onClick={(e) => {
-              e.stopPropagation();
-              enterEditMode();
-            }}
-            onDoubleClick={(e) => e.stopPropagation()}
-            title="タイトルと概要メモを編集"
-            aria-label="タイトルと概要メモを編集"
-            tabIndex={isSelected ? 0 : -1}
           >
-            <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 20h9" />
-              <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-            </svg>
-          </button>
-        )}
-
-        {/* 削除ボタン（rootは不可） */}
-        {!isRoot && (
-          <button
-            className="btn-icon flex-shrink-0 opacity-0 group-hover:opacity-100"
-            style={{ ...ACTION_ICON_BUTTON_STYLE, opacity: isSelected ? 1 : undefined }}
-            onClick={(e) => {
-              e.stopPropagation();
-              onDelete();
-            }}
-            title="このノードを削除"
-          >
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-              <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
+            {showEditButton && (
+              <button
+                type="button"
+                className="btn-icon"
+                style={{
+                  ...ACTION_ICON_BUTTON_STYLE,
+                  visibility: isEditMode ? 'hidden' : undefined,
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  enterEditMode();
+                }}
+                onDoubleClick={(e) => e.stopPropagation()}
+                title="タイトルと概要メモを編集"
+                aria-label="タイトルと概要メモを編集"
+              >
+                <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                </svg>
+              </button>
+            )}
+            {showDeleteButton && (
+              <button
+                type="button"
+                className="btn-icon"
+                style={ACTION_ICON_BUTTON_STYLE}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDelete();
+                }}
+                onDoubleClick={(e) => e.stopPropagation()}
+                title="このノードを削除"
+                aria-label="このノードを削除"
+              >
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                  <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              </button>
+            )}
+          </div>
         )}
       </div>
 

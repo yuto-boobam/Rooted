@@ -18,6 +18,9 @@ export type TaskNode = {
   // --- 進捗・完了フラグ ---
   completed: boolean;
   progress: number; // 0–100
+  // 保留中。進捗率・期限の警告は未完了と同じ扱いで、見た目（点線の枠・「⏸ 保留」）だけ変える。
+  // 親を保留にすると、その下の子タスクも保留として表示する（子のフラグ自体は変えない）
+  isOnHold: boolean;
 
   // --- 優先タスク ---
   isPriority: boolean;

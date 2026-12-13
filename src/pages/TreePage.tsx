@@ -88,6 +88,7 @@ export function TreePage() {
     deleteNode,
     toggleComplete,
     updateNodeCompletedAt,
+    toggleNodeOnHold,
     updateNodeTitle,
     updateNodeMemo,
     moveNode,
@@ -141,6 +142,19 @@ export function TreePage() {
   const root = project?.rootTask ?? null;
   const rootId = root?.id ?? null;
   const accentColor = project?.color ?? '#3b82f6';
+
+  // 祖先のどれかが保留中のノード（自分自身の保留は含めない）。親を保留にすると、
+  // その下の子タスクもまとめて保留として表示するために使う
+  const heldByAncestorIds = useMemo(() => {
+    const ids = new Set<string>();
+    const visit = (node: TaskNode, ancestorHeld: boolean) => {
+      if (ancestorHeld) ids.add(node.id);
+      const selfHeld = node.isOnHold && !node.completed;
+      node.children.forEach((child) => visit(child, ancestorHeld || selfHeld));
+    };
+    if (root) visit(root, false);
+    return ids;
+  }, [root]);
 
   // ── タスク追加モーダルの状態
   const [modal, setModal] = useState<ModalState>({ open: false });
@@ -943,6 +957,8 @@ export function TreePage() {
                         onChangeCompletedAt={(date) =>
                           updateNodeCompletedAt(project.id, node.id, date)
                         }
+                        onToggleOnHold={() => toggleNodeOnHold(project.id, node.id)}
+                        isOnHoldInherited={heldByAncestorIds.has(node.id)}
                         onUpdateTitle={(title) =>
                           updateNodeTitle(project.id, node.id, title)
                         }

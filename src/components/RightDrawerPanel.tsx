@@ -60,6 +60,7 @@ export default function RightDrawerPanel() {
         (state) => state.updateNodeDetailMemo,
     );
     const toggleNodePriority = useAppStore((state) => state.toggleNodePriority);
+    const toggleNodeOnHold = useAppStore((state) => state.toggleNodeOnHold);
     const setNodeCompletion = useAppStore((state) => state.setNodeCompletion);
     const completeNodeAfterDelay = useAppStore(
         (state) => state.completeNodeAfterDelay,
@@ -315,6 +316,10 @@ export default function RightDrawerPanel() {
                             onTogglePriority={() => {
                                 if (!selectedTask) return;
                                 toggleNodePriority(selectedTask.projectId, selectedTask.node.id);
+                            }}
+                            onToggleOnHold={() => {
+                                if (!selectedTask) return;
+                                toggleNodeOnHold(selectedTask.projectId, selectedTask.node.id);
                             }}
                             onChangeDueDate={(dueDate) => {
                                 if (!selectedTask) return;
@@ -669,6 +674,7 @@ function SelectedTaskEditor({
     task,
     isPending,
     onTogglePriority,
+    onToggleOnHold,
     onChangeDueDate,
     onChangeCompletedAt,
     onChangeMemo,
@@ -678,6 +684,7 @@ function SelectedTaskEditor({
     task: FlatTask | null;
     isPending: boolean;
     onTogglePriority: () => void;
+    onToggleOnHold: () => void;
     onChangeDueDate: (dueDate: string | null) => void;
     onChangeCompletedAt: (completedAt: string | null) => void;
     onChangeMemo: (memo: string) => void;
@@ -764,6 +771,18 @@ function SelectedTaskEditor({
                     <button type="button" style={styles.secondaryButton} onClick={onTogglePriority}>
                         {task.node.isPriority ? '優先から外す' : '優先に追加'}
                     </button>
+
+                    {/* 保留⇔通常の切り替え（完了済みは保留にできないので出さない） */}
+                    {!task.node.completed && (
+                        <button
+                            type="button"
+                            style={styles.secondaryButton}
+                            aria-pressed={task.node.isOnHold}
+                            onClick={onToggleOnHold}
+                        >
+                            {task.node.isOnHold ? '⏸ 保留を解除' : '⏸ 保留にする'}
+                        </button>
+                    )}
 
                     {!task.node.completed && (
                         <button

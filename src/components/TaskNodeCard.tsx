@@ -40,6 +40,10 @@ type Props = {
   onDelete: () => void;
   // 完了済みカードの達成日をカレンダーから選び直す（未指定なら日付を表示しない）
   onChangeCompletedAt?: (date: string) => void;
+  // 保留⇔通常の切り替え（ルートには渡さない＝ボタンを出さない）
+  onToggleOnHold?: () => void;
+  // 祖先のどれかが保留中。自分のフラグに関係なく保留として表示する
+  isOnHoldInherited?: boolean;
 
   // 子ノードの開閉（子を持つノードのみ）
   isExpanded?: boolean;
@@ -83,6 +87,8 @@ export function TaskNodeCard({
   onAddSibling,
   onDelete,
   onChangeCompletedAt,
+  onToggleOnHold,
+  isOnHoldInherited = false,
   isExpanded = true,
   onToggleExpand,
   parentId,
@@ -169,6 +175,9 @@ export function TaskNodeCard({
 
   const isLeaf = node.children.length === 0;
   const showCompletedDate = node.completed && Boolean(onChangeCompletedAt) && !isEditingTitle;
+  // 保留の表示: 自分が保留（「⏸ 保留」を出す）か、祖先が保留（点線の枠だけ）。完了済みは対象外
+  const isHeld = !node.completed && (node.isOnHold || isOnHoldInherited);
+  const showHoldBadge = !node.completed && node.isOnHold && !isEditingTitle;
   const progress = node.progress;
 
   // ── 選択時だけ右へ広げて置くボタン（削除はルート以外）。ペンは編集モード中は
@@ -176,6 +185,7 @@ export function TaskNodeCard({
   const showActions = isSelected && !selectionMode;
   const showEditButton = showActions;
   const showDeleteButton = showActions && !isRoot;
+  const showHoldButton = showActions && !isRoot && Boolean(onToggleOnHold);
   const basePaddingRight = isRoot ? 14 : 11.2;
   const actionExtra = showActions ? selectedCardExtraWidth(isRoot) : 0;
 
@@ -316,7 +326,8 @@ export function TaskNodeCard({
           : isRoot
             ? `linear-gradient(135deg, ${accentColor}22, ${accentColor}05)`
             : 'var(--bg-surface)',
-        border: `${isRoot ? 2 : 1}px solid ${isDragOver ? accentColor : borderColor}`,
+        // 保留中は点線の枠にする（色は期限の警告などそのままの色を使う）
+        border: `${isRoot ? 2 : 1}px ${isHeld ? 'dashed' : 'solid'} ${isDragOver ? accentColor : borderColor}`,
         boxShadow: isDragOver ? `0 0 0 2px ${accentColor}30` : glowStyle,
         // 子カードは中身の分だけの高さにする（レイアウト用の既定高さを最小値に流用すると
         // 中身の少ないカードに空白ができるため）。ルートは存在感を出すため最小高さを残す
@@ -449,7 +460,7 @@ export function TaskNodeCard({
               // 完了済み（達成日あり）はタイトルの幅だけにして、達成日をタイトルの
               // すぐ後ろに続ける。flex-1で伸ばすと、列幅に合わせて広がったカードでは
               // 日付が右端へ離れてしまうため
-              flex: showCompletedDate ? '0 1 auto' : 1,
+              flex: showCompletedDate || showHoldBadge ? '0 1 auto' : 1,
             }}
           >
           <span
@@ -458,7 +469,11 @@ export function TaskNodeCard({
               fontSize: isRoot ? 13 : 11,
               fontWeight: isRoot ? 800 : undefined,
               lineHeight: 1.25,
-              color: node.completed ? 'var(--text-muted)' : 'var(--text-primary)',
+              color: node.completed
+                ? 'var(--text-muted)'
+                : isHeld
+                  ? 'var(--text-secondary)'
+                  : 'var(--text-primary)',
               textDecoration: node.completed ? 'line-through' : 'none',
               minWidth: 0,
               overflow: 'hidden',
@@ -488,7 +503,28 @@ export function TaskNodeCard({
           />
         )}
 
-        {/* ペン（編集）・削除ボタン: 選択中だけ、右へ広げた部分に絶対配置する */}
+        {/* 保留中の印（自分が保留のときだけ。祖先が保留のときは点線の枠だけで示す） */}
+        {showHoldBadge && (
+          <span
+            className="flex-shrink-0"
+            style={{
+              marginTop: 1.5,
+              padding: '0 3px',
+              borderRadius: 4,
+              fontSize: 10,
+              lineHeight: '13px',
+              fontWeight: 600,
+              color: 'var(--text-secondary)',
+              background: 'var(--bg-elevated)',
+              whiteSpace: 'nowrap',
+            }}
+            title="保留中（選択して ⏸ ボタンで解除）"
+          >
+            ⏸ 保留
+          </span>
+        )}
+
+        {/* ペン（編集）・保留・削除ボタン: 選択中だけ、右へ広げた部分に絶対配置する */}
         {(showEditButton || showDeleteButton) && (
           <div
             style={{
@@ -518,6 +554,31 @@ export function TaskNodeCard({
                 <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M12 20h9" />
                   <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                </svg>
+              </button>
+            )}
+            {showHoldButton && (
+              <button
+                type="button"
+                className="btn-icon"
+                style={{
+                  ...ACTION_ICON_BUTTON_STYLE,
+                  // 完了済みは保留にできないので隠す（カード幅が変わらないよう場所は残す）
+                  visibility: node.completed ? 'hidden' : undefined,
+                  color: node.isOnHold ? accentColor : undefined,
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleOnHold?.();
+                }}
+                onDoubleClick={(e) => e.stopPropagation()}
+                title={node.isOnHold ? '保留を解除' : '保留にする'}
+                aria-label={node.isOnHold ? '保留を解除' : '保留にする'}
+                aria-pressed={node.isOnHold}
+              >
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
+                  <rect x="6" y="5" width="4" height="14" rx="1" />
+                  <rect x="14" y="5" width="4" height="14" rx="1" />
                 </svg>
               </button>
             )}

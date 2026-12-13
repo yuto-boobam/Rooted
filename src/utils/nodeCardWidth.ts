@@ -58,7 +58,14 @@ export function estimateNodeCardWidth(node: TaskNode): number {
         500,
       )
     : 0;
-  const widths = [TITLE_ROW_EXTRA + widestLine(title, 500) + completedChipWidth];
+  // 自分が保留中なら、タイトルの後ろに「⏸ 保留」を出す分も足す（チップと同じ寸法）
+  const holdBadgeWidth =
+    !node.completed && node.isOnHold
+      ? COMPLETED_CHIP_EXTRA + measure('⏸ 保留', 600)
+      : 0;
+  const widths = [
+    TITLE_ROW_EXTRA + widestLine(title, 500) + completedChipWidth + holdBadgeWidth,
+  ];
 
   // 達成済みカードはタイトル行だけに圧縮表示される
   if (!node.completed) {

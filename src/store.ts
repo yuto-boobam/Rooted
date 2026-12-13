@@ -157,6 +157,7 @@ export const makeNode = (
     detailMemo,
     completed: false,
     progress: 0,
+    isOnHold: false,
 
     isPriority,
     priorityOrder: null,
@@ -238,6 +239,7 @@ function cloneNodeDeep(
       ? {
           completed: false,
           completedAt: null,
+          isOnHold: false,
           isPriority: false,
           priorityOrder: null,
           createdBy: createdBy ?? n.createdBy,
@@ -462,6 +464,8 @@ function recalcProgress(root: TaskNode): TaskNode {
     completedAt: completed
       ? (root.completed ? root.completedAt : todayDateKey())
       : null,
+    // 子がすべて終わって親が完了したら、保留も解除する
+    isOnHold: completed ? false : root.isOnHold,
     isPriority: completed ? false : root.isPriority,
     priorityOrder: completed ? null : root.priorityOrder,
   };
@@ -504,6 +508,8 @@ function normalizeTaskNode(
 
     completed,
     progress: clampProgress(node.progress),
+    // 保留の項目が無い古いデータ・バックアップは「保留ではない」とみなす
+    isOnHold: !completed && Boolean(node.isOnHold),
 
     isPriority,
     priorityOrder: completed ? null : normalizedPriorityOrder,
@@ -743,6 +749,9 @@ export type AppState = {
   ) => void;
 
   toggleNodePriority: (projectId: string, nodeId: string) => void;
+
+  /** 保留⇔通常を切り替える（完了済みのタスクは対象外） */
+  toggleNodeOnHold: (projectId: string, nodeId: string) => void;
 
   setNodePriority: (
     projectId: string,
@@ -1198,6 +1207,8 @@ export const useAppStore = create<AppState>()(
               completed,
               progress: completed ? 100 : 0,
               completedAt,
+              // 完了にしたら保留は解除する（未完了に戻しても保留には戻さない）
+              isOnHold: completed ? false : node.isOnHold,
               isPriority: completed ? false : node.isPriority,
               priorityOrder: completed ? null : node.priorityOrder,
             }));
@@ -1300,6 +1311,20 @@ export const useAppStore = create<AppState>()(
               ...node,
               completedAt: normalizedCompletedAt,
             }));
+
+            return updateProjectRoot(project, nextRoot);
+          }),
+        }));
+      },
+
+      toggleNodeOnHold: (projectId, nodeId) => {
+        set((state) => ({
+          projects: state.projects.map((project) => {
+            if (project.id !== projectId) return project;
+
+            const nextRoot = mapNode(project.rootTask, nodeId, (node) =>
+              node.completed ? node : { ...node, isOnHold: !node.isOnHold },
+            );
 
             return updateProjectRoot(project, nextRoot);
           }),

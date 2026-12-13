@@ -4,6 +4,7 @@ import { COPY_PASTE_MIME_TYPE } from '../types';
 import { getDueUrgencyColors } from '../utils/dueDateColor';
 import { daysUntil, formatDueDateShort } from '../utils/dueDate';
 import { applyManualLineBreaks } from '../utils/textDisplay';
+import { CompletedDateChip } from './CompletedDateChip';
 import { TREE_LAYOUT_CONFIG } from '../pages/TreePage.config';
 import {
   ACTION_BUTTON_GAP,
@@ -37,6 +38,8 @@ type Props = {
   onAddChild: () => void;
   onAddSibling: () => void;
   onDelete: () => void;
+  // 完了済みカードの達成日をカレンダーから選び直す（未指定なら日付を表示しない）
+  onChangeCompletedAt?: (date: string) => void;
 
   // 子ノードの開閉（子を持つノードのみ）
   isExpanded?: boolean;
@@ -79,6 +82,7 @@ export function TaskNodeCard({
   onAddChild,
   onAddSibling,
   onDelete,
+  onChangeCompletedAt,
   isExpanded = true,
   onToggleExpand,
   parentId,
@@ -164,6 +168,7 @@ export function TaskNodeCard({
   };
 
   const isLeaf = node.children.length === 0;
+  const showCompletedDate = node.completed && Boolean(onChangeCompletedAt) && !isEditingTitle;
   const progress = node.progress;
 
   // ── 選択時だけ右へ広げて置くボタン（削除はルート以外）。ペンは編集モード中は
@@ -437,8 +442,15 @@ export function TaskNodeCard({
           // チェックボックス（marginTop 0.8 + 高さ15）と同じ最小高さの枠内で上下中央に置く。
           // 1行ならチェックボックスの真横に揃い、2行に折り返すと枠より高くなるため上揃えの位置になる
           <div
-            className="flex-1 flex items-center"
-            style={{ minHeight: 15.8, minWidth: 0 }}
+            className="flex items-center"
+            style={{
+              minHeight: 15.8,
+              minWidth: 0,
+              // 完了済み（達成日あり）はタイトルの幅だけにして、達成日をタイトルの
+              // すぐ後ろに続ける。flex-1で伸ばすと、列幅に合わせて広がったカードでは
+              // 日付が右端へ離れてしまうため
+              flex: showCompletedDate ? '0 1 auto' : 1,
+            }}
           >
           <span
             className="font-medium flex-1"
@@ -465,6 +477,15 @@ export function TaskNodeCard({
             {node.title ? applyManualLineBreaks(node.title) : '（タイトルなし）'}
           </span>
           </div>
+        )}
+
+        {/* 達成日（完了済みのみ）。押すとカレンダーが開いて日付を選び直せる */}
+        {showCompletedDate && onChangeCompletedAt && (
+          <CompletedDateChip
+            completedAt={node.completedAt}
+            accentColor={accentColor}
+            onChange={onChangeCompletedAt}
+          />
         )}
 
         {/* ペン（編集）・削除ボタン: 選択中だけ、右へ広げた部分に絶対配置する */}

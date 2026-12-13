@@ -19,6 +19,9 @@ const CARD_CHROME = 2 + 11.2 * 2;
 const TITLE_ROW_EXTRA = 15 + 6.4;
 /** 期限行の文字以外: 絵文字(10px)のおおよその幅 + gap3.2 */
 const DUE_ROW_EXTRA = 13 + 3.2;
+/** 達成日チップ（CompletedDateChip.tsx）の文字以外: タイトルとの間のgap6.4 + 左右padding3×2。
+ * 文字は10pxだが、ここでは11pxで測るため少し広めに見積もられる（＝省略されにくい側に倒れる） */
+const COMPLETED_CHIP_EXTRA = 6.4 + 3 * 2;
 /** 進捗行: 「100%」+ gap6.4 + 進捗バーとして最低限見せたい長さ */
 const PROGRESS_BAR_MIN = 50;
 /** canvasとDOMの描画差・丸め誤差で、ぎりぎり省略記号が出ないようにする余裕 */
@@ -46,7 +49,16 @@ function widestLine(text: string, weight: number): number {
 /** 1枚の子カードの中身が収まる幅(px) */
 export function estimateNodeCardWidth(node: TaskNode): number {
   const title = node.title ? applyManualLineBreaks(node.title) : '（タイトルなし）';
-  const widths = [TITLE_ROW_EXTRA + widestLine(title, 500)];
+  // 達成済みカードはタイトル行の右端に達成日（「✓ 12/9」）を出すので、その分も足す
+  // （達成日の記録が無ければ「✓ 未設定」）
+  const completedChipWidth = node.completed
+    ? COMPLETED_CHIP_EXTRA +
+      measure(
+        node.completedAt ? `✓ ${formatDueDateShort(node.completedAt)}` : '✓ 未設定',
+        500,
+      )
+    : 0;
+  const widths = [TITLE_ROW_EXTRA + widestLine(title, 500) + completedChipWidth];
 
   // 達成済みカードはタイトル行だけに圧縮表示される
   if (!node.completed) {

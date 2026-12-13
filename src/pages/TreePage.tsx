@@ -87,6 +87,7 @@ export function TreePage() {
     addSiblingNode,
     deleteNode,
     toggleComplete,
+    updateNodeCompletedAt,
     updateNodeTitle,
     updateNodeMemo,
     moveNode,
@@ -866,6 +867,9 @@ export function TreePage() {
                   accentColor={accentColor}
                   onClick={() => selectNode(root.id)}
                   onToggleComplete={() => toggleComplete(project.id, root.id)}
+                  onChangeCompletedAt={(date) =>
+                    updateNodeCompletedAt(project.id, root.id, date)
+                  }
                   onUpdateTitle={(title) =>
                     updateNodeTitle(project.id, root.id, title)
                   }
@@ -936,6 +940,9 @@ export function TreePage() {
                         onToggleComplete={() =>
                           toggleComplete(project.id, node.id)
                         }
+                        onChangeCompletedAt={(date) =>
+                          updateNodeCompletedAt(project.id, node.id, date)
+                        }
                         onUpdateTitle={(title) =>
                           updateNodeTitle(project.id, node.id, title)
                         }
@@ -997,6 +1004,9 @@ export function TreePage() {
                         }}
                         onToggleComplete={() => {
                           // フェードアウト中は操作不可
+                        }}
+                        onChangeCompletedAt={() => {
+                          // フェードアウト中は操作不可（日付の見た目だけ残す）
                         }}
                         onUpdateTitle={() => {
                           // フェードアウト中は操作不可

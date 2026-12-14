@@ -9,6 +9,7 @@ import { getDueUrgencyColors } from '../utils/dueDateColor';
 import { daysUntil } from '../utils/dueDate';
 import AccordionSection from './AccordionSection';
 import DrawerLogoutFooter from './DrawerLogoutFooter';
+import { parseDetailLines, toggleChecklistLine } from '../utils/checklist';
 
 type CalendarDay =
     | {
@@ -790,6 +791,12 @@ function SelectedTaskEditor({
                     />
                 </label>
 
+                {/* 詳細メモの手順（行頭の [ ] / [x]）を、番号付きのチェックボックスで操作する */}
+                <DetailChecklist
+                    detailMemo={task.node.detailMemo}
+                    onChange={onChangeDetailMemo}
+                />
+
                 {/* ノート: 作業の後に書く結果など（概要メモ・詳細メモは作業の前に書く内容） */}
                 <label style={styles.inputLabel}>
                     ノート
@@ -852,6 +859,51 @@ function SelectedTaskEditor({
                 </div>
             </div>
         </section>
+    );
+}
+
+function DetailChecklist({
+    detailMemo,
+    onChange,
+}: {
+    detailMemo: string;
+    onChange: (detailMemo: string) => void;
+}) {
+    const items = parseDetailLines(detailMemo).filter((line) => line.kind === 'check');
+    if (items.length === 0) {
+        return (
+            <p style={styles.checklistHint}>
+                詳細メモの行頭に「[ ]」と書くと、チェックできる手順になります
+            </p>
+        );
+    }
+    const done = items.filter((item) => item.checked).length;
+
+    return (
+        <div style={styles.checklistBox}>
+            <div style={styles.checklistHeader}>
+                手順 {done}/{items.length}
+            </div>
+            {items.map((item) => (
+                <label key={item.lineIndex} style={styles.checklistItem}>
+                    <input
+                        type="checkbox"
+                        checked={item.checked}
+                        onChange={() => onChange(toggleChecklistLine(detailMemo, item.lineIndex))}
+                    />
+                    <span style={styles.checklistNumber}>{item.number}.</span>
+                    <span
+                        style={
+                            item.checked
+                                ? { textDecoration: 'line-through', color: 'var(--text-muted)' }
+                                : undefined
+                        }
+                    >
+                        {item.text || '（手順の内容なし）'}
+                    </span>
+                </label>
+            ))}
+        </div>
     );
 }
 
@@ -1500,6 +1552,44 @@ const styles: Record<string, CSSProperties> = {
         minHeight: 34,
         outline: 'none',
         overflow: 'hidden',
+    },
+
+    checklistHint: {
+        margin: '-4px 0 0',
+        fontSize: 10.5,
+        color: 'var(--text-muted)',
+    },
+
+    checklistBox: {
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 4,
+        marginTop: -4,
+        padding: '8px 10px',
+        borderRadius: 10,
+        border: '1px solid var(--border)',
+        background: 'var(--bg-base)',
+    },
+
+    checklistHeader: {
+        fontSize: 11,
+        fontWeight: 800,
+        color: 'var(--text-secondary)',
+    },
+
+    checklistItem: {
+        display: 'flex',
+        alignItems: 'flex-start',
+        gap: 6,
+        fontSize: 12,
+        lineHeight: 1.5,
+        color: 'var(--text-primary)',
+        cursor: 'pointer',
+    },
+
+    checklistNumber: {
+        color: 'var(--text-secondary)',
+        minWidth: 16,
     },
 
     selectedButtonGrid: {

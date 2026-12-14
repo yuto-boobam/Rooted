@@ -1,4 +1,4 @@
-import { useState, useRef, useLayoutEffect } from 'react';
+import { Fragment, useState, useRef, useLayoutEffect } from 'react';
 import type { CardBody, TaskNode } from '../types';
 import { COPY_PASTE_MIME_TYPE } from '../types';
 import { getDueUrgencyColors } from '../utils/dueDateColor';
@@ -6,8 +6,9 @@ import { daysUntil, formatDueDateShort } from '../utils/dueDate';
 import { applyManualLineBreaks } from '../utils/textDisplay';
 import { CompletedDateChip } from './CompletedDateChip';
 import { TREE_LAYOUT_CONFIG } from '../pages/TreePage.config';
-import { NOTE_INDENT } from '../utils/nodeCardWidth';
+import { CHECKLIST_COUNT_GAP, NOTE_INDENT } from '../utils/nodeCardWidth';
 import { cardFontPx } from '../utils/cardTypography';
+import { countChecklist, parseDetailLines, toggleChecklistLine } from '../utils/checklist';
 import {
   ACTION_BUTTON_GAP,
   ACTION_ICON_BUTTON_STYLE,
@@ -167,6 +168,64 @@ export function TaskNodeCard({
   // （詳細メモの上に「簡単な概要」として一緒に出す。完了済みでも出す）。ノート表示では出さない
   const showMemoWithDetail = cardBody === 'detail';
   const canEditMemo = cardBody === 'memo' ? !node.completed : showMemoWithDetail;
+  // 詳細メモの中の手順（行頭の [ ] / [x]）。カードには「2/5」のように数だけ出す
+  const checklist = countChecklist(node.detailMemo);
+
+  // 詳細メモの表示: 手順の行は番号とチェックボックスを付けて出し、クリックでチェックを切り替える
+  const renderDetailText = (text: string) =>
+    parseDetailLines(text).map((line, index) => (
+      <Fragment key={line.lineIndex}>
+        {index > 0 && '\n'}
+        {line.kind === 'text' ? (
+          line.text
+        ) : (
+          <>
+            {`${line.number}. `}
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={line.checked}
+              aria-label={`手順${line.number}を${line.checked ? '未完了に戻す' : '完了にする'}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (selectionMode || isEditMode) return;
+                onUpdateDetailMemo?.(toggleChecklistLine(text, line.lineIndex));
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: cardFontPx(10),
+                height: cardFontPx(10),
+                marginRight: cardFontPx(3),
+                verticalAlign: '-0.1em',
+                borderRadius: cardFontPx(2.5),
+                border: `1px solid ${line.checked ? accentColor : 'var(--text-muted)'}`,
+                background: line.checked ? accentColor : 'transparent',
+                padding: 0,
+                cursor: 'pointer',
+              }}
+            >
+              {line.checked && (
+                <svg width="75%" height="75%" viewBox="0 0 10 10" fill="none" stroke="#fff" strokeWidth="2">
+                  <polyline points="1.5,5 4,7.5 8.5,2.5" />
+                </svg>
+              )}
+            </button>
+            <span
+              style={
+                line.checked
+                  ? { textDecoration: 'line-through', color: 'var(--text-muted)' }
+                  : undefined
+              }
+            >
+              {line.text}
+            </span>
+          </>
+        )}
+      </Fragment>
+    ));
   // 完了済みを薄く・横線付きで目立たなくしないのは、ノートを表示しているときだけ
   const isDimmedCompleted = node.completed && !showNote;
 
@@ -841,7 +900,11 @@ export function TaskNodeCard({
               startDoubleClickEdit('long');
             }}
           >
-            {longText || `${LONG_BODY_STYLES[longBody].placeholder}（ペンボタンで記入）`}
+            {!longText
+              ? `${LONG_BODY_STYLES[longBody].placeholder}（ペンボタンで記入）`
+              : longBody === 'detail'
+                ? renderDetailText(longText)
+                : longText}
           </p>
         )
       )}
@@ -849,19 +912,32 @@ export function TaskNodeCard({
       {/* ── 達成済みノードはタイトル＋チェックのみに圧縮（詳細はサイドドロワーで編集） */}
       {!node.completed && (
         <>
-          {/* ── 期限表示（絵文字は本文より行の高さが大きく、行間が間延びするため行高を詰める） */}
-          {node.dueDate && (
+          {/* ── 期限と手順の数（絵文字は本文より行の高さが大きく、行間が間延びするため行高を詰める） */}
+          {(node.dueDate || checklist.total > 0) && (
             <div
               className="flex items-center font-medium"
-              style={{
-                gap: 3.2,
-                fontSize: cardFontPx(11),
-                lineHeight: 1.2,
-                color: dueUrgency?.accent ?? 'var(--text-primary)',
-              }}
+              style={{ gap: CHECKLIST_COUNT_GAP, fontSize: cardFontPx(11), lineHeight: 1.2 }}
             >
-              <span style={{ fontSize: cardFontPx(10), lineHeight: 1 }}>📅</span>
-              <span>期限: {formatDueDateShort(node.dueDate)}</span>
+              {node.dueDate && (
+                <span
+                  className="flex items-center"
+                  style={{ gap: 3.2, color: dueUrgency?.accent ?? 'var(--text-primary)' }}
+                >
+                  <span style={{ fontSize: cardFontPx(10), lineHeight: 1 }}>📅</span>
+                  <span>期限: {formatDueDateShort(node.dueDate)}</span>
+                </span>
+              )}
+              {checklist.total > 0 && (
+                <span
+                  style={{
+                    color:
+                      checklist.done === checklist.total ? accentColor : 'var(--text-secondary)',
+                  }}
+                  title="詳細メモの手順のうち、完了した数"
+                >
+                  ☑ {checklist.done}/{checklist.total}
+                </span>
+              )}
             </div>
           )}
 

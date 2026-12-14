@@ -11,6 +11,7 @@ import type { TaskNode } from '../types';
 import { formatDueDateShort } from './dueDate';
 import { applyManualLineBreaks } from './textDisplay';
 import { TREE_FONT_FAMILY, cardFontPx } from './cardTypography';
+import { countChecklist, parseDetailLines } from './checklist';
 
 const FONT_SIZE = cardFontPx(11);
 /** 枠線(1px×2) + 左右padding(11.2px×2) */
@@ -28,6 +29,10 @@ const PROGRESS_BAR_MIN = 50;
 /** ノート欄の左の線（概要メモと見分けるため）と、線から文字までの間隔 */
 const NOTE_LEFT_BORDER = 2;
 export const NOTE_INDENT = 5;
+/** 期限と手順の数（「☑ 2/5」）の間隔 */
+export const CHECKLIST_COUNT_GAP = 8;
+/** 手順の行のチェックボックス（10px相当）と右の余白（3px相当） */
+const CHECKBOX_WIDTH = cardFontPx(10 + 3);
 /** canvasとDOMの描画差・丸め誤差で、ぎりぎり省略記号が出ないようにする余裕 */
 const SAFETY_MARGIN = 4;
 
@@ -44,6 +49,18 @@ function measure(text: string, weight: number): number {
 
 function widestLine(text: string, weight: number): number {
   return Math.max(0, ...text.split('\n').map((line) => measure(line, weight)));
+}
+
+/** 詳細メモの一番長い行の幅。手順の行は「1. 」とチェックボックスの分を足す */
+function detailMemoWidth(text: string): number {
+  return Math.max(
+    0,
+    ...parseDetailLines(text).map((line) =>
+      line.kind === 'text'
+        ? measure(line.text, 400)
+        : measure(`${line.number}. `, 400) + CHECKBOX_WIDTH + measure(line.text, 400),
+    ),
+  );
 }
 
 /** 1枚の子カードの中身が収まる幅(px) */
@@ -75,16 +92,27 @@ export function estimateNodeCardWidth(node: TaskNode): number {
     const bodyWidth =
       node.cardBody === 'note'
         ? widestLine(node.note || 'ノート（ペンボタンで記入）', 400)
-        : widestLine(node.detailMemo || '詳細メモ（ペンボタンで記入）', 400);
+        : node.detailMemo
+          ? detailMemoWidth(node.detailMemo)
+          : measure('詳細メモ（ペンボタンで記入）', 400);
     widths.push(NOTE_LEFT_BORDER + NOTE_INDENT + bodyWidth);
   }
 
   // 達成済みカードはタイトル行だけに圧縮表示される（ノート／詳細メモは上で足した）
   if (!node.completed) {
     if (node.memo && node.cardBody === 'memo') widths.push(widestLine(node.memo, 400));
+    // 期限と手順の数（「☑ 2/5」）は同じ行に並ぶ
+    const checklist = countChecklist(node.detailMemo);
+    const metaParts: number[] = [];
     if (node.dueDate) {
+      metaParts.push(DUE_ROW_EXTRA + measure(`期限: ${formatDueDateShort(node.dueDate)}`, 500));
+    }
+    if (checklist.total > 0) {
+      metaParts.push(measure(`☑ ${checklist.done}/${checklist.total}`, 500));
+    }
+    if (metaParts.length > 0) {
       widths.push(
-        DUE_ROW_EXTRA + measure(`期限: ${formatDueDateShort(node.dueDate)}`, 500),
+        metaParts.reduce((sum, w) => sum + w, 0) + CHECKLIST_COUNT_GAP * (metaParts.length - 1),
       );
     }
     if (node.children.length > 0) {

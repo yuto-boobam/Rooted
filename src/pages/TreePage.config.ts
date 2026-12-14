@@ -50,6 +50,11 @@ export const EXIT_TRANSITION_MS = 200;
 export const MIN_ZOOM = 0.3;
 export const MAX_ZOOM = 1.5;
 export const ZOOM_STEP = 0.1;
-/** ツリー画面を開いたときの初期ズーム。密度はTREE_LAYOUT_CONFIG側で確保したので、
- * ここは拡大/縮小を伴わない等倍（100%）を初期値にする */
+/** ツリー画面を開いたときの初期ズーム（表示上の倍率）。100%で開く */
 export const DEFAULT_ZOOM = 1;
+/** 表示上の100%で実際にかけるCSS zoomの倍率。表示の倍率×この値でツリーを描く。
+ * 2026-12に、それまでの80%の大きさを新しい100%にした（100%以上はほぼ使わず、
+ * 100%でもまだ大きかったため）。寸法やフォントサイズを0.8倍に書き換えるのではなく
+ * CSS zoomで縮めるので、どの倍率でもその大きさのフォントとして描き直され、
+ * 文字はにじまない（transform: scale() のような後からの縮小ではない） */
+export const CANVAS_ZOOM_BASE = 0.8;

@@ -33,6 +33,7 @@ import {
   MAX_ZOOM,
   ZOOM_STEP,
   DEFAULT_ZOOM,
+  CANVAS_ZOOM_BASE,
   DRAWER_RESERVED_WIDTH,
 } from './TreePage.config';
 
@@ -166,7 +167,10 @@ export function TreePage() {
   const [nodePendingDelete, setNodePendingDelete] = useState<TaskNode | null>(null);
 
   // ── 画面比率（ズーム）
+  // zoom はズームバーに出す表示上の倍率。ツリーに実際にかけるCSS zoomは canvasZoom
+  // （表示の100% = 実際の0.8倍。TreePage.config.ts の CANVAS_ZOOM_BASE を参照）
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
+  const canvasZoom = zoom * CANVAS_ZOOM_BASE;
 
   // ── ドラッグで画面を動かす（パン）
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -272,9 +276,10 @@ export function TreePage() {
       const rect = scrollEl.getBoundingClientRect();
       const viewX = event.clientX - rect.left;
       const viewY = event.clientY - rect.top;
+      const currentCanvasZoom = currentZoom * CANVAS_ZOOM_BASE;
       wheelAnchorRef.current = {
-        contentX: (scrollEl.scrollLeft + viewX) / currentZoom,
-        contentY: (scrollEl.scrollTop + viewY) / currentZoom,
+        contentX: (scrollEl.scrollLeft + viewX) / currentCanvasZoom,
+        contentY: (scrollEl.scrollTop + viewY) / currentCanvasZoom,
         viewX,
         viewY,
       };
@@ -295,8 +300,8 @@ export function TreePage() {
     if (!anchor || !scrollEl) return;
     wheelAnchorRef.current = null;
 
-    scrollEl.scrollLeft = anchor.contentX * zoom - anchor.viewX;
-    scrollEl.scrollTop = anchor.contentY * zoom - anchor.viewY;
+    scrollEl.scrollLeft = anchor.contentX * canvasZoom - anchor.viewX;
+    scrollEl.scrollTop = anchor.contentY * canvasZoom - anchor.viewY;
 
     // パンの基準点を今の位置に取り直す。古い基準のままだと、次にマウスを
     // 動かした瞬間にズーム前のスクロール位置へ引き戻されてしまう
@@ -307,7 +312,7 @@ export function TreePage() {
       panState.startX = anchor.viewX + scrollEl.getBoundingClientRect().left;
       panState.startY = anchor.viewY + scrollEl.getBoundingClientRect().top;
     }
-  }, [zoom]);
+  }, [canvasZoom]);
 
   // モーダルを開くヘルパー
   const openChildModal = useCallback((targetId: string) => {
@@ -642,7 +647,7 @@ export function TreePage() {
   );
 
   // ── 各ノードの実測高さから座標を計算（子ノード群の中心に親を合わせる）
-  const nodeHeights = useNodeHeights(zoom);
+  const nodeHeights = useNodeHeights(canvasZoom);
 
   // ── 列ごとの幅: 各カードの中身が収まる幅を文字幅から見積もり、列内の最大値に揃える。
   // Webフォントの読み込みが終わると文字幅が変わるため、その時点で測り直す
@@ -824,8 +829,8 @@ export function TreePage() {
         <div
           style={{
             position: 'relative',
-            width: ((layout?.width ?? 0) + CANVAS_PADDING * 2) * zoom + DRAWER_RESERVED_WIDTH,
-            height: ((layout?.height ?? 0) + CANVAS_PADDING * 2) * zoom,
+            width: ((layout?.width ?? 0) + CANVAS_PADDING * 2) * canvasZoom + DRAWER_RESERVED_WIDTH,
+            height: ((layout?.height ?? 0) + CANVAS_PADDING * 2) * canvasZoom,
           }}
         >
           <div
@@ -834,21 +839,21 @@ export function TreePage() {
                 position: 'absolute',
                 top: 0,
                 left: 0,
-                width: (layout?.width ?? 0) + CANVAS_PADDING * 2 + DRAWER_RESERVED_WIDTH / zoom,
+                width: (layout?.width ?? 0) + CANVAS_PADDING * 2 + DRAWER_RESERVED_WIDTH / canvasZoom,
                 height: (layout?.height ?? 0) + CANVAS_PADDING * 2,
                 // transform: scale() は等倍で描いた文字を後から縮小するため、縮小時に
                 // 文字がにじむ。CSS zoom はその倍率でレイアウト・フォント描画をやり直す
                 // ので、どの倍率でも文字がくっきり表示される。子孫要素の
                 // getBoundingClientRect() はtransform時と同じく「画面上の見た目の値」を
                 // 返すため、接続線等の「実測値 ÷ zoom」の座標計算はそのまま使える
-                zoom,
+                zoom: canvasZoom,
                 cursor: isPanning ? 'grabbing' : 'grab',
                 userSelect: isPanning ? 'none' : undefined,
               }}
             >
               <ConnectionsOverlay
                 columns={columns}
-                zoom={zoom}
+                zoom={canvasZoom}
                 layout={layout}
               />
 
@@ -860,7 +865,7 @@ export function TreePage() {
                   targetNodeId={guideTargetId}
                   targetAnchor={guideTargetAnchor}
                   text={guideBubbleText}
-                  zoom={zoom}
+                  zoom={canvasZoom}
                 />
               )}
 

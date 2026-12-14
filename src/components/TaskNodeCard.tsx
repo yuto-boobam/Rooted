@@ -17,6 +17,12 @@ import {
 const { rootWidth: ROOT_WIDTH, defaultRootHeight: ROOT_HEIGHT } =
   TREE_LAYOUT_CONFIG;
 
+// ノートの色。作業前に書く概要メモ（灰色）と、作業後に書くノートを見分けるため紫系にする。
+// 紫は期限の警告（黄〜赤）・優先（緑）・選択（アクセント色）のどれとも重ならない。
+// 文字は紫を本文色に混ぜ、ダークでは淡い紫、ライトでは濃い紫になるようにする
+const NOTE_LINE_COLOR = '#8b5cf6';
+const NOTE_TEXT_COLOR = `color-mix(in srgb, ${NOTE_LINE_COLOR} 45%, var(--text-primary))`;
+
 /** 入力欄にフォーカスし、カーソルを文字の末尾に置く（編集開始時に先頭へ置かれて
  * 末尾までクリックし直す手間をなくすため） */
 function focusAtEnd(el: HTMLInputElement | HTMLTextAreaElement | null) {
@@ -681,7 +687,7 @@ export function TaskNodeCard({
             style={{
               fontSize: 11,
               lineHeight: 1.35,
-              color: 'var(--text-primary)',
+              color: NOTE_TEXT_COLOR,
               resize: 'none',
               overflow: 'hidden',
             }}
@@ -691,8 +697,8 @@ export function TaskNodeCard({
             style={{
               fontSize: 11,
               lineHeight: 1.35,
-              color: node.note ? 'var(--text-primary)' : 'var(--text-muted)',
-              borderLeft: `2px solid ${accentColor}`,
+              color: node.note ? NOTE_TEXT_COLOR : 'var(--text-muted)',
+              borderLeft: `2px solid ${NOTE_LINE_COLOR}`,
               paddingLeft: NOTE_INDENT,
               whiteSpace: 'pre-line',
               // 最大3行まで表示し、それより長い分は「…」で省略する（全文はタスクパネル）

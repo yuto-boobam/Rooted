@@ -155,6 +155,8 @@ export const makeNode = (
     title: normalizedTitle,
     memo,
     detailMemo,
+    note: '',
+    showNote: false,
     completed: false,
     progress: 0,
     isOnHold: false,
@@ -240,6 +242,9 @@ function cloneNodeDeep(
           completed: false,
           completedAt: null,
           isOnHold: false,
+          // ノートは元のタスクの結果なので、新しい作業には持ち込まない
+          note: '',
+          showNote: false,
           isPriority: false,
           priorityOrder: null,
           createdBy: createdBy ?? n.createdBy,
@@ -505,6 +510,9 @@ function normalizeTaskNode(
     title: safeString(node.title, '新しいタスク'),
     memo: safeString(node.memo, ''),
     detailMemo: safeString(node.detailMemo, ''),
+    // ノートの項目が無い古いデータ・バックアップは「ノートなし・概要メモを表示」とみなす
+    note: safeString(node.note, ''),
+    showNote: Boolean(node.showNote),
 
     completed,
     progress: clampProgress(node.progress),
@@ -735,6 +743,11 @@ export type AppState = {
     nodeId: string,
     detailMemo: string,
   ) => void;
+
+  updateNodeNote: (projectId: string, nodeId: string, note: string) => void;
+
+  /** カードにノートを出すか概要メモを出すかを切り替える */
+  toggleNodeShowNote: (projectId: string, nodeId: string) => void;
 
   updateNodeDueDate: (
     projectId: string,
@@ -1272,6 +1285,36 @@ export const useAppStore = create<AppState>()(
             const nextRoot = mapNode(project.rootTask, nodeId, (node) => ({
               ...node,
               detailMemo,
+            }));
+
+            return updateProjectRoot(project, nextRoot);
+          }),
+        }));
+      },
+
+      updateNodeNote: (projectId, nodeId, note) => {
+        set((state) => ({
+          projects: state.projects.map((project) => {
+            if (project.id !== projectId) return project;
+
+            const nextRoot = mapNode(project.rootTask, nodeId, (node) => ({
+              ...node,
+              note,
+            }));
+
+            return updateProjectRoot(project, nextRoot);
+          }),
+        }));
+      },
+
+      toggleNodeShowNote: (projectId, nodeId) => {
+        set((state) => ({
+          projects: state.projects.map((project) => {
+            if (project.id !== projectId) return project;
+
+            const nextRoot = mapNode(project.rootTask, nodeId, (node) => ({
+              ...node,
+              showNote: !node.showNote,
             }));
 
             return updateProjectRoot(project, nextRoot);

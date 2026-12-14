@@ -14,6 +14,11 @@ export type TaskNode = {
   title: string;
   memo: string; // 概要メモ（1行ほどの短い説明）
   detailMemo: string; // 詳細メモ（具体的な手順・内容など）
+  // ノート（やってみた結果など、作業の後に書く内容）。概要メモ・詳細メモは作業の前に書く内容
+  note: string;
+  // カードに概要メモの代わりにノートを出す。完了済みでも横線を引かず薄くしない
+  // （結果を見せたいノードだけ目立たせるため）。チェックと達成日はそのまま出す
+  showNote: boolean;
 
   // --- 進捗・完了フラグ ---
   completed: boolean;

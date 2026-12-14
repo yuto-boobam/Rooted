@@ -33,8 +33,8 @@ function actionAreaExtraWidth(buttonCount: number, basePaddingRight: number): nu
   return ACTION_TEXT_GAP + buttonsWidth + ACTION_RIGHT_INSET - basePaddingRight;
 }
 
-/** 選択中のカードが右へ広がる量。ルートはペンのみ、子はペン＋保留＋削除。
+/** 選択中のカードが右へ広がる量。ルートはペン＋ノート切替、子はペン＋ノート切替＋保留＋削除。
  * ツリーのレイアウト（TreePage）も、この分だけ右側の列をずらすのに使う */
 export function selectedCardExtraWidth(isRoot: boolean): number {
-  return isRoot ? actionAreaExtraWidth(1, 14) : actionAreaExtraWidth(3, 11.2);
+  return isRoot ? actionAreaExtraWidth(2, 14) : actionAreaExtraWidth(4, 11.2);
 }

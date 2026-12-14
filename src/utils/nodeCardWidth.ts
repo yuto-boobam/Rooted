@@ -24,6 +24,9 @@ const DUE_ROW_EXTRA = 13 + 3.2;
 const COMPLETED_CHIP_EXTRA = 6.4 + 3 * 2;
 /** 進捗行: 「100%」+ gap6.4 + 進捗バーとして最低限見せたい長さ */
 const PROGRESS_BAR_MIN = 50;
+/** ノート欄の左の線（概要メモと見分けるため）と、線から文字までの間隔 */
+const NOTE_LEFT_BORDER = 2;
+export const NOTE_INDENT = 5;
 /** canvasとDOMの描画差・丸め誤差で、ぎりぎり省略記号が出ないようにする余裕 */
 const SAFETY_MARGIN = 4;
 
@@ -67,9 +70,14 @@ export function estimateNodeCardWidth(node: TaskNode): number {
     TITLE_ROW_EXTRA + widestLine(title, 500) + completedChipWidth + holdBadgeWidth,
   ];
 
-  // 達成済みカードはタイトル行だけに圧縮表示される
+  // ノート表示中は、概要メモの代わりにノートを出す（完了済みでも出す）
+  if (node.showNote) {
+    widths.push(NOTE_LEFT_BORDER + NOTE_INDENT + widestLine(node.note || 'ノート（ペンボタンで記入）', 400));
+  }
+
+  // 達成済みカードはタイトル行だけに圧縮表示される（ノート表示中のノートは上で足した）
   if (!node.completed) {
-    if (node.memo) widths.push(widestLine(node.memo, 400));
+    if (node.memo && !node.showNote) widths.push(widestLine(node.memo, 400));
     if (node.dueDate) {
       widths.push(
         DUE_ROW_EXTRA + measure(`期限: ${formatDueDateShort(node.dueDate)}`, 500),

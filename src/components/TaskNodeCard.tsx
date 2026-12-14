@@ -6,6 +6,7 @@ import { daysUntil, formatDueDateShort } from '../utils/dueDate';
 import { applyManualLineBreaks } from '../utils/textDisplay';
 import { CompletedDateChip } from './CompletedDateChip';
 import { TREE_LAYOUT_CONFIG } from '../pages/TreePage.config';
+import { NOTE_INDENT } from '../utils/nodeCardWidth';
 import {
   ACTION_BUTTON_GAP,
   ACTION_ICON_BUTTON_STYLE,
@@ -35,6 +36,9 @@ type Props = {
   onToggleComplete: () => void;
   onUpdateTitle: (title: string) => void;
   onUpdateMemo: (memo: string) => void;
+  // ノート（作業の後に書く結果など）の更新と、カードにノート⇔概要メモのどちらを出すかの切り替え
+  onUpdateNote?: (note: string) => void;
+  onToggleShowNote?: () => void;
   onAddChild: () => void;
   onAddSibling: () => void;
   onDelete: () => void;
@@ -83,6 +87,8 @@ export function TaskNodeCard({
   onToggleComplete,
   onUpdateTitle,
   onUpdateMemo,
+  onUpdateNote,
+  onToggleShowNote,
   onAddChild,
   onAddSibling,
   onDelete,
@@ -104,19 +110,27 @@ export function TaskNodeCard({
   const [isDragOver, setIsDragOver] = useState(false);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [isEditingMemo, setIsEditingMemo] = useState(false);
+  const [isEditingNote, setIsEditingNote] = useState(false);
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const memoRef = useRef<HTMLInputElement>(null);
+  const noteRef = useRef<HTMLTextAreaElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
 
   // 編集モード（ペンボタン）: タイトルと概要メモを同時に編集できる状態。
   // メモが空でもメモ入力欄が現れ、カードがその分広がる
   const [isEditMode, setIsEditMode] = useState(false);
-  const canEditMemo = !node.completed;
+  // ノート表示中は概要メモの代わりにノートを出し、ペンでもノートを編集する。
+  // ノートは完了後に結果を書くものなので、完了済みでも編集できる
+  const showNote = node.showNote;
+  const canEditMemo = !node.completed && !showNote;
+  // 完了済みを薄く・横線付きで目立たなくするのは、概要メモを表示しているときだけ
+  const isDimmedCompleted = node.completed && !showNote;
 
   const enterEditMode = () => {
     setIsEditMode(true);
     setIsEditingTitle(true);
     setIsEditingMemo(canEditMemo);
+    setIsEditingNote(showNote);
     setTimeout(() => focusAtEnd(titleRef.current), 0);
   };
 
@@ -130,18 +144,21 @@ export function TaskNodeCard({
   // メモがあればタイトルとメモを同時に編集でき（ダブルクリックした方にカーソル）、
   // メモが無ければタイトルだけ（空のメモ欄は出さず、カードを大きくしない）。
   // 空のメモを新しく書き足したい場合はペン（編集）ボタンを使う
-  const startDoubleClickEdit = (focus: 'title' | 'memo') => {
-    if (!node.memo || node.completed) {
+  // ノート表示中は概要メモの代わりにノートが対象になる
+  const startDoubleClickEdit = (focus: 'title' | 'body') => {
+    const hasBody = showNote ? Boolean(node.note) : Boolean(node.memo) && canEditMemo;
+    if (!hasBody) {
       startTitleEdit();
       return;
     }
     setIsEditMode(true);
     setIsEditingTitle(true);
-    setIsEditingMemo(true);
-    setTimeout(
-      () => focusAtEnd(focus === 'memo' ? memoRef.current : titleRef.current),
-      0,
-    );
+    setIsEditingMemo(!showNote);
+    setIsEditingNote(showNote);
+    setTimeout(() => {
+      const body = showNote ? noteRef.current : memoRef.current;
+      focusAtEnd(focus === 'body' ? body : titleRef.current);
+    }, 0);
   };
 
   // タイトル入力欄は内容の行数ぶんの高さだけにする（固定2行だとカードが無駄に大きくなるため）
@@ -152,10 +169,19 @@ export function TaskNodeCard({
     el.style.height = `${el.scrollHeight}px`;
   }, [isEditingTitle, node.title]);
 
+  // ノート入力欄も内容の行数ぶんだけの高さにする
+  useLayoutEffect(() => {
+    const el = noteRef.current;
+    if (!isEditingNote || !el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [isEditingNote, node.note]);
+
   const exitEditMode = () => {
     setIsEditMode(false);
     setIsEditingTitle(false);
     setIsEditingMemo(false);
+    setIsEditingNote(false);
   };
 
   // 編集モード中は、タイトル⇔メモ間のフォーカス移動では閉じず、カードの外へ
@@ -186,6 +212,7 @@ export function TaskNodeCard({
   const showEditButton = showActions;
   const showDeleteButton = showActions && !isRoot;
   const showHoldButton = showActions && !isRoot && Boolean(onToggleOnHold);
+  const showNoteToggleButton = showActions && Boolean(onToggleShowNote);
   const basePaddingRight = isRoot ? 14 : 11.2;
   const actionExtra = showActions ? selectedCardExtraWidth(isRoot) : 0;
 
@@ -196,6 +223,7 @@ export function TaskNodeCard({
       if ((e.key === 'Enter' && !e.shiftKey) || (e.key === 'Tab' && !e.shiftKey)) {
         e.preventDefault();
         if (isEditingMemo) focusAtEnd(memoRef.current);
+        else if (isEditingNote) focusAtEnd(noteRef.current);
         else exitEditMode();
       }
       if (e.key === 'Escape') exitEditMode();
@@ -246,7 +274,7 @@ export function TaskNodeCard({
     ? selectionModeColor
     : isSelected
       ? accentColor
-      : node.completed
+      : isDimmedCompleted
         ? 'var(--border)'
         : node.isPriority
           ? SELECTION_MODE_COLORS.priority
@@ -469,12 +497,12 @@ export function TaskNodeCard({
               fontSize: isRoot ? 13 : 11,
               fontWeight: isRoot ? 800 : undefined,
               lineHeight: 1.25,
-              color: node.completed
+              color: isDimmedCompleted
                 ? 'var(--text-muted)'
                 : isHeld
                   ? 'var(--text-secondary)'
                   : 'var(--text-primary)',
-              textDecoration: node.completed ? 'line-through' : 'none',
+              textDecoration: isDimmedCompleted ? 'line-through' : 'none',
               minWidth: 0,
               overflow: 'hidden',
               wordBreak: 'break-word',
@@ -548,12 +576,37 @@ export function TaskNodeCard({
                   enterEditMode();
                 }}
                 onDoubleClick={(e) => e.stopPropagation()}
-                title="タイトルと概要メモを編集"
-                aria-label="タイトルと概要メモを編集"
+                title={showNote ? 'タイトルとノートを編集' : 'タイトルと概要メモを編集'}
+                aria-label={showNote ? 'タイトルとノートを編集' : 'タイトルと概要メモを編集'}
               >
                 <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M12 20h9" />
                   <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                </svg>
+              </button>
+            )}
+            {showNoteToggleButton && (
+              <button
+                type="button"
+                className="btn-icon"
+                style={{
+                  ...ACTION_ICON_BUTTON_STYLE,
+                  color: showNote ? accentColor : undefined,
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  exitEditMode();
+                  onToggleShowNote?.();
+                }}
+                onDoubleClick={(e) => e.stopPropagation()}
+                title={showNote ? '概要メモを表示' : 'ノートを表示'}
+                aria-label={showNote ? '概要メモを表示' : 'ノートを表示'}
+                aria-pressed={showNote}
+              >
+                <svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M5 3h11l3 3v15H5z" />
+                  <line x1="9" y1="10" x2="15" y2="10" />
+                  <line x1="9" y1="14" x2="15" y2="14" />
                 </svg>
               </button>
             )}
@@ -604,11 +657,68 @@ export function TaskNodeCard({
         )}
       </div>
 
+      {/* ── ノート（ノート表示中のみ。完了済みでも出す）。左の線で概要メモと見分ける */}
+      {showNote && (
+        isEditingNote ? (
+          <textarea
+            ref={noteRef}
+            className="input-inline"
+            placeholder="ノートを入力...（Escで終了）"
+            value={node.note}
+            autoFocus={!isEditMode}
+            rows={1}
+            onChange={(e) => onUpdateNote?.(e.target.value)}
+            onBlur={(e) => handleEditorBlur(e, () => setIsEditingNote(false))}
+            onKeyDown={(e) => {
+              // Enterは改行。Esc か Ctrl/⌘+Enter で編集を終える
+              if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
+                e.preventDefault();
+                if (isEditMode) exitEditMode();
+                else setIsEditingNote(false);
+              }
+            }}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              fontSize: 11,
+              lineHeight: 1.35,
+              color: 'var(--text-primary)',
+              resize: 'none',
+              overflow: 'hidden',
+            }}
+          />
+        ) : (
+          <p
+            style={{
+              fontSize: 11,
+              lineHeight: 1.35,
+              color: node.note ? 'var(--text-primary)' : 'var(--text-muted)',
+              borderLeft: `2px solid ${accentColor}`,
+              paddingLeft: NOTE_INDENT,
+              whiteSpace: 'pre-line',
+              // 最大3行まで表示し、それより長い分は「…」で省略する（全文はタスクパネル）
+              display: '-webkit-box',
+              WebkitBoxOrient: 'vertical',
+              WebkitLineClamp: 3,
+              overflow: 'hidden',
+              overflowWrap: 'anywhere',
+            }}
+            title={node.note || undefined}
+            onDoubleClick={(e) => {
+              if (selectionMode || isEditMode || isEditingTitle) return;
+              e.stopPropagation();
+              startDoubleClickEdit('body');
+            }}
+          >
+            {node.note || 'ノート（ペンボタンで記入）'}
+          </p>
+        )
+      )}
+
       {/* ── 達成済みノードはタイトル＋チェックのみに圧縮（詳細はサイドドロワーで編集） */}
       {!node.completed && (
         <>
-          {/* ── メモ欄 */}
-          {isEditingMemo ? (
+          {/* ── メモ欄（ノート表示中は出さない） */}
+          {showNote ? null : isEditingMemo ? (
             <input
               ref={memoRef}
               type="text"
@@ -646,7 +756,7 @@ export function TaskNodeCard({
               onDoubleClick={(e) => {
                 if (selectionMode || isEditMode || isEditingTitle) return;
                 e.stopPropagation();
-                startDoubleClickEdit('memo');
+                startDoubleClickEdit('body');
               }}
             >
               {node.memo || '概要メモ（ペンボタンで編集）'}

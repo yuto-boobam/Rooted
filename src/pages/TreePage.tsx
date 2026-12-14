@@ -91,6 +91,8 @@ export function TreePage() {
     toggleNodeOnHold,
     updateNodeTitle,
     updateNodeMemo,
+    updateNodeNote,
+    toggleNodeShowNote,
     moveNode,
 
     isCopyModeActive,
@@ -890,6 +892,8 @@ export function TreePage() {
                   onUpdateMemo={(memo) =>
                     updateNodeMemo(project.id, root.id, memo)
                   }
+                  onUpdateNote={(note) => updateNodeNote(project.id, root.id, note)}
+                  onToggleShowNote={() => toggleNodeShowNote(project.id, root.id)}
                   onAddChild={() => openChildModal(root.id)}
                   onAddSibling={() => {
                     // rootには兄弟なし
@@ -965,6 +969,8 @@ export function TreePage() {
                         onUpdateMemo={(memo) =>
                           updateNodeMemo(project.id, node.id, memo)
                         }
+                        onUpdateNote={(note) => updateNodeNote(project.id, node.id, note)}
+                        onToggleShowNote={() => toggleNodeShowNote(project.id, node.id)}
                         onAddChild={() => openChildModal(node.id)}
                         onAddSibling={() => openSiblingModal(node.id)}
                         onDelete={() => setNodePendingDelete(node)}

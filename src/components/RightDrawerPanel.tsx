@@ -61,6 +61,8 @@ export default function RightDrawerPanel() {
     );
     const toggleNodePriority = useAppStore((state) => state.toggleNodePriority);
     const toggleNodeOnHold = useAppStore((state) => state.toggleNodeOnHold);
+    const updateNodeNote = useAppStore((state) => state.updateNodeNote);
+    const toggleNodeShowNote = useAppStore((state) => state.toggleNodeShowNote);
     const setNodeCompletion = useAppStore((state) => state.setNodeCompletion);
     const completeNodeAfterDelay = useAppStore(
         (state) => state.completeNodeAfterDelay,
@@ -344,6 +346,14 @@ export default function RightDrawerPanel() {
                                     selectedTask.node.id,
                                     memo,
                                 );
+                            }}
+                            onChangeNote={(note) => {
+                                if (!selectedTask) return;
+                                updateNodeNote(selectedTask.projectId, selectedTask.node.id, note);
+                            }}
+                            onToggleShowNote={() => {
+                                if (!selectedTask) return;
+                                toggleNodeShowNote(selectedTask.projectId, selectedTask.node.id);
                             }}
                             onChangeDetailMemo={(detailMemo) => {
                                 if (!selectedTask) return;
@@ -679,6 +689,8 @@ function SelectedTaskEditor({
     onChangeCompletedAt,
     onChangeMemo,
     onChangeDetailMemo,
+    onChangeNote,
+    onToggleShowNote,
     onComplete,
 }: {
     task: FlatTask | null;
@@ -689,9 +701,12 @@ function SelectedTaskEditor({
     onChangeCompletedAt: (completedAt: string | null) => void;
     onChangeMemo: (memo: string) => void;
     onChangeDetailMemo: (detailMemo: string) => void;
+    onChangeNote: (note: string) => void;
+    onToggleShowNote: () => void;
     onComplete: () => void;
 }) {
     const detailMemoRef = useRef<HTMLTextAreaElement>(null);
+    const noteRef = useRef<HTMLTextAreaElement>(null);
 
     // 詳細メモは初期状態を小さくし、入力量に応じて自動で高さが伸びるようにする
     // (resize:verticalによる手動リサイズだと、初期表示のたびに大きな空欄が
@@ -702,6 +717,14 @@ function SelectedTaskEditor({
         el.style.height = 'auto';
         el.style.height = `${el.scrollHeight}px`;
     }, [task?.node.detailMemo, task?.node.id]);
+
+    // ノートも詳細メモと同じく、入力量に応じて高さが伸びるようにする
+    useLayoutEffect(() => {
+        const el = noteRef.current;
+        if (!el) return;
+        el.style.height = 'auto';
+        el.style.height = `${el.scrollHeight}px`;
+    }, [task?.node.note, task?.node.id]);
 
     if (!task) {
         return (
@@ -767,9 +790,32 @@ function SelectedTaskEditor({
                     />
                 </label>
 
+                {/* ノート: 作業の後に書く結果など（概要メモ・詳細メモは作業の前に書く内容） */}
+                <label style={styles.inputLabel}>
+                    ノート
+                    <textarea
+                        ref={noteRef}
+                        value={task.node.note}
+                        style={styles.detailTextarea}
+                        placeholder="結果・わかったことなどを入力..."
+                        rows={1}
+                        onChange={(event) => onChangeNote(event.target.value)}
+                    />
+                </label>
+
                 <div style={styles.selectedButtonGrid}>
                     <button type="button" style={styles.secondaryButton} onClick={onTogglePriority}>
                         {task.node.isPriority ? '優先から外す' : '優先に追加'}
+                    </button>
+
+                    {/* カードにノートを出すか概要メモを出すかの切り替え */}
+                    <button
+                        type="button"
+                        style={styles.secondaryButton}
+                        aria-pressed={task.node.showNote}
+                        onClick={onToggleShowNote}
+                    >
+                        {task.node.showNote ? '📝 概要メモを表示' : '📝 ノートを表示'}
                     </button>
 
                     {/* 保留⇔通常の切り替え（完了済みは保留にできないので出さない） */}

@@ -1,10 +1,14 @@
-import { useState, useRef, useLayoutEffect } from 'react';
-import type { TaskNode } from '../types';
+import { Fragment, useState, useRef, useLayoutEffect } from 'react';
+import type { CardBody, TaskNode } from '../types';
 import { COPY_PASTE_MIME_TYPE } from '../types';
 import { getDueUrgencyColors } from '../utils/dueDateColor';
 import { daysUntil, formatDueDateShort } from '../utils/dueDate';
 import { applyManualLineBreaks } from '../utils/textDisplay';
+import { CompletedDateChip } from './CompletedDateChip';
 import { TREE_LAYOUT_CONFIG } from '../pages/TreePage.config';
+import { CHECKLIST_COUNT_GAP, NOTE_INDENT } from '../utils/nodeCardWidth';
+import { cardFontPx } from '../utils/cardTypography';
+import { countChecklist, parseDetailLines, toggleChecklistLine } from '../utils/checklist';
 import {
   ACTION_BUTTON_GAP,
   ACTION_ICON_BUTTON_STYLE,
@@ -14,6 +18,35 @@ import {
 
 const { rootWidth: ROOT_WIDTH, defaultRootHeight: ROOT_HEIGHT } =
   TREE_LAYOUT_CONFIG;
+
+// ノートの色。作業前に書く概要メモ（灰色）と、作業後に書くノートを見分けるため紫系にする。
+// 紫は期限の警告（黄〜赤）・優先（緑）・選択（アクセント色）のどれとも重ならない。
+// 文字は紫を本文色に混ぜ、ダークでは淡い紫、ライトでは濃い紫になるようにする
+const NOTE_LINE_COLOR = '#8b5cf6';
+const NOTE_TEXT_COLOR = `color-mix(in srgb, ${NOTE_LINE_COLOR} 45%, var(--text-primary))`;
+
+// カードに出す複数行の本文（ノート／詳細メモ）ごとの見た目。詳細メモは概要メモと同じ
+// 「作業前に書く内容」なので灰色系にし、紫のノートと見分ける
+const LONG_BODY_STYLES: Record<
+  Exclude<CardBody, 'memo'>,
+  { line: string; text: string; maxLines: number; placeholder: string; label: string }
+> = {
+  note: {
+    line: NOTE_LINE_COLOR,
+    text: NOTE_TEXT_COLOR,
+    maxLines: 3,
+    placeholder: 'ノート',
+    label: 'ノート',
+  },
+  detail: {
+    line: 'var(--text-muted)',
+    text: 'var(--card-body-text)',
+    // 7行までは省略せずに見せる。それより長い分は「…」にして全文はタスクパネルで読む
+    maxLines: 7,
+    placeholder: '詳細メモ',
+    label: '詳細メモ',
+  },
+};
 
 /** 入力欄にフォーカスし、カーソルを文字の末尾に置く（編集開始時に先頭へ置かれて
  * 末尾までクリックし直す手間をなくすため） */
@@ -34,9 +67,20 @@ type Props = {
   onToggleComplete: () => void;
   onUpdateTitle: (title: string) => void;
   onUpdateMemo: (memo: string) => void;
+  // ノート（作業の後に書く結果など）の更新と、カードにノート⇔概要メモのどちらを出すかの切り替え
+  onUpdateNote?: (note: string) => void;
+  onUpdateDetailMemo?: (detailMemo: string) => void;
+  // カードに出す本文の切り替え。今と同じものを渡すと概要メモの表示に戻る
+  onToggleCardBody?: (body: Exclude<CardBody, 'memo'>) => void;
   onAddChild: () => void;
   onAddSibling: () => void;
   onDelete: () => void;
+  // 完了済みカードの達成日をカレンダーから選び直す（未指定なら日付を表示しない）
+  onChangeCompletedAt?: (date: string) => void;
+  // 保留⇔通常の切り替え（ルートには渡さない＝ボタンを出さない）
+  onToggleOnHold?: () => void;
+  // 祖先のどれかが保留中。自分のフラグに関係なく保留として表示する
+  isOnHoldInherited?: boolean;
 
   // 子ノードの開閉（子を持つノードのみ）
   isExpanded?: boolean;
@@ -76,9 +120,15 @@ export function TaskNodeCard({
   onToggleComplete,
   onUpdateTitle,
   onUpdateMemo,
+  onUpdateNote,
+  onUpdateDetailMemo,
+  onToggleCardBody,
   onAddChild,
   onAddSibling,
   onDelete,
+  onChangeCompletedAt,
+  onToggleOnHold,
+  isOnHoldInherited = false,
   isExpanded = true,
   onToggleExpand,
   parentId,
@@ -94,19 +144,96 @@ export function TaskNodeCard({
   const [isDragOver, setIsDragOver] = useState(false);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [isEditingMemo, setIsEditingMemo] = useState(false);
+  // ノート／詳細メモ（複数行の本文）の編集中
+  const [isEditingLong, setIsEditingLong] = useState(false);
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const memoRef = useRef<HTMLInputElement>(null);
+  const longRef = useRef<HTMLTextAreaElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
 
   // 編集モード（ペンボタン）: タイトルと概要メモを同時に編集できる状態。
   // メモが空でもメモ入力欄が現れ、カードがその分広がる
   const [isEditMode, setIsEditMode] = useState(false);
-  const canEditMemo = !node.completed;
+  // カードには概要メモ・ノート・詳細メモのどれか1つを出す。ノート／詳細メモの表示中は
+  // 概要メモの代わりにそれを出し、ペンでもそれを編集する（完了済みでも編集できる）
+  const cardBody = node.cardBody;
+  const showNote = cardBody === 'note';
+  const longBody = cardBody === 'memo' ? null : cardBody;
+  const longText = cardBody === 'note' ? node.note : cardBody === 'detail' ? node.detailMemo : '';
+  const updateLongText = (text: string) => {
+    if (cardBody === 'note') onUpdateNote?.(text);
+    else if (cardBody === 'detail') onUpdateDetailMemo?.(text);
+  };
+  // 概要メモを出す場面: 概要メモ表示の未完了カード、または詳細メモ表示のカード
+  // （詳細メモの上に「簡単な概要」として一緒に出す。完了済みでも出す）。ノート表示では出さない
+  const showMemoWithDetail = cardBody === 'detail';
+  const canEditMemo = cardBody === 'memo' ? !node.completed : showMemoWithDetail;
+  // 詳細メモの中の手順（行頭の [ ] / [x]）。カードには「2/5」のように数だけ出す
+  const checklist = countChecklist(node.detailMemo);
+
+  // 詳細メモの表示: 手順の行は番号とチェックボックスを付けて出し、クリックでチェックを切り替える
+  const renderDetailText = (text: string) =>
+    parseDetailLines(text).map((line, index) => (
+      <Fragment key={line.lineIndex}>
+        {index > 0 && '\n'}
+        {line.kind === 'text' ? (
+          line.text
+        ) : (
+          <>
+            {`${line.number}. `}
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={line.checked}
+              aria-label={`手順${line.number}を${line.checked ? '未完了に戻す' : '完了にする'}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (selectionMode || isEditMode) return;
+                onUpdateDetailMemo?.(toggleChecklistLine(text, line.lineIndex));
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: cardFontPx(10),
+                height: cardFontPx(10),
+                marginRight: cardFontPx(3),
+                verticalAlign: '-0.1em',
+                borderRadius: cardFontPx(2.5),
+                border: `1px solid ${line.checked ? accentColor : 'var(--text-muted)'}`,
+                background: line.checked ? accentColor : 'transparent',
+                padding: 0,
+                cursor: 'pointer',
+              }}
+            >
+              {line.checked && (
+                <svg width="75%" height="75%" viewBox="0 0 10 10" fill="none" stroke="#fff" strokeWidth="2">
+                  <polyline points="1.5,5 4,7.5 8.5,2.5" />
+                </svg>
+              )}
+            </button>
+            <span
+              style={
+                line.checked
+                  ? { textDecoration: 'line-through', color: 'var(--text-muted)' }
+                  : undefined
+              }
+            >
+              {line.text}
+            </span>
+          </>
+        )}
+      </Fragment>
+    ));
+  // 完了済みを薄く・横線付きで目立たなくしないのは、ノートを表示しているときだけ
+  const isDimmedCompleted = node.completed && !showNote;
 
   const enterEditMode = () => {
     setIsEditMode(true);
     setIsEditingTitle(true);
     setIsEditingMemo(canEditMemo);
+    setIsEditingLong(longBody !== null);
     setTimeout(() => focusAtEnd(titleRef.current), 0);
   };
 
@@ -120,18 +247,23 @@ export function TaskNodeCard({
   // メモがあればタイトルとメモを同時に編集でき（ダブルクリックした方にカーソル）、
   // メモが無ければタイトルだけ（空のメモ欄は出さず、カードを大きくしない）。
   // 空のメモを新しく書き足したい場合はペン（編集）ボタンを使う
-  const startDoubleClickEdit = (focus: 'title' | 'memo') => {
-    if (!node.memo || node.completed) {
+  // ノートの表示中は概要メモの代わりにノートが、詳細メモの表示中は概要メモと詳細メモの両方が対象になる
+  const startDoubleClickEdit = (focus: 'title' | 'memo' | 'long') => {
+    const hasMemo = Boolean(node.memo) && canEditMemo;
+    const hasLong = longBody !== null && Boolean(longText);
+    if (!hasMemo && !hasLong) {
       startTitleEdit();
       return;
     }
     setIsEditMode(true);
     setIsEditingTitle(true);
-    setIsEditingMemo(true);
-    setTimeout(
-      () => focusAtEnd(focus === 'memo' ? memoRef.current : titleRef.current),
-      0,
-    );
+    setIsEditingMemo(canEditMemo);
+    setIsEditingLong(longBody !== null);
+    setTimeout(() => {
+      const target =
+        focus === 'memo' ? memoRef.current : focus === 'long' ? longRef.current : titleRef.current;
+      focusAtEnd(target);
+    }, 0);
   };
 
   // タイトル入力欄は内容の行数ぶんの高さだけにする（固定2行だとカードが無駄に大きくなるため）
@@ -142,10 +274,19 @@ export function TaskNodeCard({
     el.style.height = `${el.scrollHeight}px`;
   }, [isEditingTitle, node.title]);
 
+  // ノート／詳細メモの入力欄も内容の行数ぶんだけの高さにする
+  useLayoutEffect(() => {
+    const el = longRef.current;
+    if (!isEditingLong || !el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [isEditingLong, longText]);
+
   const exitEditMode = () => {
     setIsEditMode(false);
     setIsEditingTitle(false);
     setIsEditingMemo(false);
+    setIsEditingLong(false);
   };
 
   // 編集モード中は、タイトル⇔メモ間のフォーカス移動では閉じず、カードの外へ
@@ -164,6 +305,10 @@ export function TaskNodeCard({
   };
 
   const isLeaf = node.children.length === 0;
+  const showCompletedDate = node.completed && Boolean(onChangeCompletedAt) && !isEditingTitle;
+  // 保留の表示: 自分が保留（「⏸ 保留」を出す）か、祖先が保留（点線の枠だけ）。完了済みは対象外
+  const isHeld = !node.completed && (node.isOnHold || isOnHoldInherited);
+  const showHoldBadge = !node.completed && node.isOnHold && !isEditingTitle;
   const progress = node.progress;
 
   // ── 選択時だけ右へ広げて置くボタン（削除はルート以外）。ペンは編集モード中は
@@ -171,8 +316,13 @@ export function TaskNodeCard({
   const showActions = isSelected && !selectionMode;
   const showEditButton = showActions;
   const showDeleteButton = showActions && !isRoot;
+  const showHoldButton = showActions && !isRoot && Boolean(onToggleOnHold);
+  const showBodyToggleButtons = showActions && Boolean(onToggleCardBody);
   const basePaddingRight = isRoot ? 14 : 11.2;
   const actionExtra = showActions ? selectedCardExtraWidth(isRoot) : 0;
+  // 概要メモ・ノート・詳細メモは、選択中に右へ広げた部分（ボタンの下の空き）まで文章を
+  // 広げて詰めて表示する。ボタンがあるのはタイトルの行だけなので重ならない
+  const bodyMarginRight = -actionExtra;
 
   // ── キーボード操作（タイトル編集中）
   const handleTitleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -181,6 +331,7 @@ export function TaskNodeCard({
       if ((e.key === 'Enter' && !e.shiftKey) || (e.key === 'Tab' && !e.shiftKey)) {
         e.preventDefault();
         if (isEditingMemo) focusAtEnd(memoRef.current);
+        else if (isEditingLong) focusAtEnd(longRef.current);
         else exitEditMode();
       }
       if (e.key === 'Escape') exitEditMode();
@@ -231,7 +382,7 @@ export function TaskNodeCard({
     ? selectionModeColor
     : isSelected
       ? accentColor
-      : node.completed
+      : isDimmedCompleted
         ? 'var(--border)'
         : node.isPriority
           ? SELECTION_MODE_COLORS.priority
@@ -311,7 +462,8 @@ export function TaskNodeCard({
           : isRoot
             ? `linear-gradient(135deg, ${accentColor}22, ${accentColor}05)`
             : 'var(--bg-surface)',
-        border: `${isRoot ? 2 : 1}px solid ${isDragOver ? accentColor : borderColor}`,
+        // 保留中は点線の枠にする（色は期限の警告などそのままの色を使う）
+        border: `${isRoot ? 2 : 1}px ${isHeld ? 'dashed' : 'solid'} ${isDragOver ? accentColor : borderColor}`,
         boxShadow: isDragOver ? `0 0 0 2px ${accentColor}30` : glowStyle,
         // 子カードは中身の分だけの高さにする（レイアウト用の既定高さを最小値に流用すると
         // 中身の少ないカードに空白ができるため）。ルートは存在感を出すため最小高さを残す
@@ -337,7 +489,7 @@ export function TaskNodeCard({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            fontSize: 11,
+            fontSize: cardFontPx(11),
             fontWeight: 900,
             zIndex: 25,
             boxShadow: '0 1px 4px rgba(0,0,0,0.35)',
@@ -427,7 +579,7 @@ export function TaskNodeCard({
             onBlur={(e) => handleEditorBlur(e, () => setIsEditingTitle(false))}
             onClick={(e) => e.stopPropagation()}
             style={{
-              fontSize: isRoot ? 13 : 11,
+              fontSize: cardFontPx(isRoot ? 13 : 11),
               lineHeight: 1.4,
               resize: 'none',
               overflow: 'hidden',
@@ -437,17 +589,28 @@ export function TaskNodeCard({
           // チェックボックス（marginTop 0.8 + 高さ15）と同じ最小高さの枠内で上下中央に置く。
           // 1行ならチェックボックスの真横に揃い、2行に折り返すと枠より高くなるため上揃えの位置になる
           <div
-            className="flex-1 flex items-center"
-            style={{ minHeight: 15.8, minWidth: 0 }}
+            className="flex items-center"
+            style={{
+              minHeight: 15.8,
+              minWidth: 0,
+              // 完了済み（達成日あり）はタイトルの幅だけにして、達成日をタイトルの
+              // すぐ後ろに続ける。flex-1で伸ばすと、列幅に合わせて広がったカードでは
+              // 日付が右端へ離れてしまうため
+              flex: showCompletedDate || showHoldBadge ? '0 1 auto' : 1,
+            }}
           >
           <span
             className="font-medium flex-1"
             style={{
-              fontSize: isRoot ? 13 : 11,
+              fontSize: cardFontPx(isRoot ? 13 : 11),
               fontWeight: isRoot ? 800 : undefined,
               lineHeight: 1.25,
-              color: node.completed ? 'var(--text-muted)' : 'var(--text-primary)',
-              textDecoration: node.completed ? 'line-through' : 'none',
+              color: isDimmedCompleted
+                ? 'var(--text-muted)'
+                : isHeld
+                  ? 'var(--text-secondary)'
+                  : 'var(--text-primary)',
+              textDecoration: isDimmedCompleted ? 'line-through' : 'none',
               minWidth: 0,
               overflow: 'hidden',
               wordBreak: 'break-word',
@@ -467,7 +630,37 @@ export function TaskNodeCard({
           </div>
         )}
 
-        {/* ペン（編集）・削除ボタン: 選択中だけ、右へ広げた部分に絶対配置する */}
+        {/* 達成日（完了済みのみ）。押すとカレンダーが開いて日付を選び直せる */}
+        {showCompletedDate && onChangeCompletedAt && (
+          <CompletedDateChip
+            completedAt={node.completedAt}
+            accentColor={accentColor}
+            onChange={onChangeCompletedAt}
+          />
+        )}
+
+        {/* 保留中の印（自分が保留のときだけ。祖先が保留のときは点線の枠だけで示す） */}
+        {showHoldBadge && (
+          <span
+            className="flex-shrink-0"
+            style={{
+              marginTop: 1.5,
+              padding: '0 3px',
+              borderRadius: 4,
+              fontSize: cardFontPx(10),
+              lineHeight: `${cardFontPx(13)}px`,
+              fontWeight: 600,
+              color: 'var(--text-secondary)',
+              background: 'var(--bg-elevated)',
+              whiteSpace: 'nowrap',
+            }}
+            title="保留中（選択して ⏸ ボタンで解除）"
+          >
+            ⏸ 保留
+          </span>
+        )}
+
+        {/* ペン（編集）・保留・削除ボタン: 選択中だけ、右へ広げた部分に絶対配置する */}
         {(showEditButton || showDeleteButton) && (
           <div
             style={{
@@ -491,12 +684,79 @@ export function TaskNodeCard({
                   enterEditMode();
                 }}
                 onDoubleClick={(e) => e.stopPropagation()}
-                title="タイトルと概要メモを編集"
-                aria-label="タイトルと概要メモを編集"
+                title={`タイトルと${longBody ? LONG_BODY_STYLES[longBody].label : '概要メモ'}を編集`}
+                aria-label={`タイトルと${longBody ? LONG_BODY_STYLES[longBody].label : '概要メモ'}を編集`}
               >
                 <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M12 20h9" />
                   <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                </svg>
+              </button>
+            )}
+            {showBodyToggleButtons &&
+              (['note', 'detail'] as const).map((body) => {
+                const active = cardBody === body;
+                const label = active ? '概要メモを表示' : `${LONG_BODY_STYLES[body].label}を表示`;
+                return (
+                  <button
+                    key={body}
+                    type="button"
+                    className="btn-icon"
+                    style={{
+                      ...ACTION_ICON_BUTTON_STYLE,
+                      color: active ? accentColor : undefined,
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      exitEditMode();
+                      onToggleCardBody?.(body);
+                    }}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    title={label}
+                    aria-label={label}
+                    aria-pressed={active}
+                  >
+                    {body === 'note' ? (
+                      // ノート: 罫線の入った紙
+                      <svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M5 3h11l3 3v15H5z" />
+                        <line x1="9" y1="10" x2="15" y2="10" />
+                        <line x1="9" y1="14" x2="15" y2="14" />
+                      </svg>
+                    ) : (
+                      // 詳細メモ: 行の多い文章
+                      <svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+                        <line x1="4" y1="5" x2="20" y2="5" />
+                        <line x1="4" y1="10" x2="20" y2="10" />
+                        <line x1="4" y1="15" x2="20" y2="15" />
+                        <line x1="4" y1="20" x2="13" y2="20" />
+                      </svg>
+                    )}
+                  </button>
+                );
+              })}
+            {showHoldButton && (
+              <button
+                type="button"
+                className="btn-icon"
+                style={{
+                  ...ACTION_ICON_BUTTON_STYLE,
+                  // 完了済みは保留にできないので隠す（カード幅が変わらないよう場所は残す）
+                  visibility: node.completed ? 'hidden' : undefined,
+                  color: node.isOnHold ? accentColor : undefined,
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleOnHold?.();
+                }}
+                onDoubleClick={(e) => e.stopPropagation()}
+                title={node.isOnHold ? '保留を解除' : '保留にする'}
+                aria-label={node.isOnHold ? '保留を解除' : '保留にする'}
+                aria-pressed={node.isOnHold}
+              >
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
+                  <rect x="6" y="5" width="4" height="14" rx="1" />
+                  <rect x="14" y="5" width="4" height="14" rx="1" />
                 </svg>
               </button>
             )}
@@ -522,10 +782,10 @@ export function TaskNodeCard({
         )}
       </div>
 
-      {/* ── 達成済みノードはタイトル＋チェックのみに圧縮（詳細はサイドドロワーで編集） */}
-      {!node.completed && (
+      {/* ── 概要メモ（未完了の概要メモ表示のカード。詳細メモの表示中は完了済みでも、
+          詳細メモの上に「簡単な概要」として一緒に出す） */}
+      {(cardBody === 'memo' ? !node.completed : showMemoWithDetail) && (
         <>
-          {/* ── メモ欄 */}
           {isEditingMemo ? (
             <input
               ref={memoRef}
@@ -537,20 +797,32 @@ export function TaskNodeCard({
               onChange={(e) => onUpdateMemo(e.target.value)}
               onBlur={(e) => handleEditorBlur(e, () => setIsEditingMemo(false))}
               onKeyDown={(e) => {
+                // 詳細メモも一緒に編集しているときは、Enterで詳細メモへ移る
+                if (e.key === 'Enter' && isEditMode && isEditingLong) {
+                  e.preventDefault();
+                  focusAtEnd(longRef.current);
+                  return;
+                }
                 if (e.key === 'Enter' || e.key === 'Escape') {
                   if (isEditMode) exitEditMode();
                   else setIsEditingMemo(false);
                 }
               }}
               onClick={(e) => e.stopPropagation()}
-              style={{ fontSize: 11, color: 'var(--text-secondary)' }}
+              style={{
+                fontSize: cardFontPx(11),
+                color: 'var(--card-body-text)',
+                marginRight: bodyMarginRight,
+              }}
             />
-          ) : (isRoot || node.memo) && (
-            // 子カードはメモが空なら行ごと表示しない（ペンボタンの編集モードで追加できる）
+          ) : ((isRoot && !showMemoWithDetail) || node.memo) && (
+            // メモが空なら行ごと表示しない（ペンボタンの編集モードで追加できる）。
+            // ルートの概要メモ表示だけは空でも案内文を出す
             <p
               style={{
-                fontSize: 11,
-                color: node.memo ? 'var(--text-secondary)' : 'var(--text-muted)',
+                fontSize: cardFontPx(11),
+                color: node.memo ? 'var(--card-body-text)' : 'var(--text-muted)',
+                marginRight: bodyMarginRight,
                 minHeight: 14.9,
                 lineHeight: 1.35,
                 // 最大2行まで折り返して表示し、3行目以降は「…」で省略する
@@ -570,20 +842,102 @@ export function TaskNodeCard({
               {node.memo || '概要メモ（ペンボタンで編集）'}
             </p>
           )}
+        </>
+      )}
 
-          {/* ── 期限表示（絵文字は本文より行の高さが大きく、行間が間延びするため行高を詰める） */}
-          {node.dueDate && (
+      {/* ── ノート／詳細メモ（その表示に切り替えたノードのみ。完了済みでも出す）。
+          左の線で概要メモと見分ける */}
+      {longBody && (
+        isEditingLong ? (
+          <textarea
+            ref={longRef}
+            className="input-inline"
+            placeholder={`${LONG_BODY_STYLES[longBody].placeholder}を入力...（Escで終了）`}
+            value={longText}
+            autoFocus={!isEditMode}
+            rows={1}
+            onChange={(e) => updateLongText(e.target.value)}
+            onBlur={(e) => handleEditorBlur(e, () => setIsEditingLong(false))}
+            onKeyDown={(e) => {
+              // Enterは改行。Esc か Ctrl/⌘+Enter で編集を終える
+              if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
+                e.preventDefault();
+                if (isEditMode) exitEditMode();
+                else setIsEditingLong(false);
+              }
+            }}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              fontSize: cardFontPx(11),
+              lineHeight: 1.35,
+              color: LONG_BODY_STYLES[longBody].text,
+              marginRight: bodyMarginRight,
+              resize: 'none',
+              overflow: 'hidden',
+            }}
+          />
+        ) : (
+          <p
+            style={{
+              fontSize: cardFontPx(11),
+              lineHeight: 1.35,
+              color: longText ? LONG_BODY_STYLES[longBody].text : 'var(--text-muted)',
+              borderLeft: `2px solid ${LONG_BODY_STYLES[longBody].line}`,
+              paddingLeft: NOTE_INDENT,
+              marginRight: bodyMarginRight,
+              whiteSpace: 'pre-line',
+              // 決めた行数までは全部見せ、それより長い分は「…」で省略する（全文はタスクパネル）
+              display: '-webkit-box',
+              WebkitBoxOrient: 'vertical',
+              WebkitLineClamp: LONG_BODY_STYLES[longBody].maxLines,
+              overflow: 'hidden',
+              overflowWrap: 'anywhere',
+            }}
+            title={longText || undefined}
+            onDoubleClick={(e) => {
+              if (selectionMode || isEditMode || isEditingTitle) return;
+              e.stopPropagation();
+              startDoubleClickEdit('long');
+            }}
+          >
+            {!longText
+              ? `${LONG_BODY_STYLES[longBody].placeholder}（ペンボタンで記入）`
+              : longBody === 'detail'
+                ? renderDetailText(longText)
+                : longText}
+          </p>
+        )
+      )}
+
+      {/* ── 達成済みノードはタイトル＋チェックのみに圧縮（詳細はサイドドロワーで編集） */}
+      {!node.completed && (
+        <>
+          {/* ── 期限と手順の数（絵文字は本文より行の高さが大きく、行間が間延びするため行高を詰める） */}
+          {(node.dueDate || checklist.total > 0) && (
             <div
               className="flex items-center font-medium"
-              style={{
-                gap: 3.2,
-                fontSize: 11,
-                lineHeight: 1.2,
-                color: dueUrgency?.accent ?? 'var(--text-primary)',
-              }}
+              style={{ gap: CHECKLIST_COUNT_GAP, fontSize: cardFontPx(11), lineHeight: 1.2 }}
             >
-              <span style={{ fontSize: 10, lineHeight: 1 }}>📅</span>
-              <span>期限: {formatDueDateShort(node.dueDate)}</span>
+              {node.dueDate && (
+                <span
+                  className="flex items-center"
+                  style={{ gap: 3.2, color: dueUrgency?.accent ?? 'var(--text-primary)' }}
+                >
+                  <span style={{ fontSize: cardFontPx(10), lineHeight: 1 }}>📅</span>
+                  <span>期限: {formatDueDateShort(node.dueDate)}</span>
+                </span>
+              )}
+              {checklist.total > 0 && (
+                <span
+                  style={{
+                    color:
+                      checklist.done === checklist.total ? accentColor : 'var(--text-secondary)',
+                  }}
+                  title="詳細メモの手順のうち、完了した数"
+                >
+                  ☑ {checklist.done}/{checklist.total}
+                </span>
+              )}
             </div>
           )}
 
@@ -594,7 +948,7 @@ export function TaskNodeCard({
                 className="font-medium"
                 style={{
                   flex: '0 0 auto',
-                  fontSize: 11,
+                  fontSize: cardFontPx(11),
                   color: isSelected
                     ? accentColor
                     : (dueUrgency?.accent ?? 'var(--text-primary)'),

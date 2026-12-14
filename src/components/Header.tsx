@@ -1,6 +1,6 @@
 import type { ChangeEvent, CSSProperties, ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { useAppStore, todayDateKey } from '../store';
+import { useAppStore } from '../store';
 import type { Project } from '../types';
 import { getStoredFileHandle, setStoredFileHandle } from '../utils/fileHandleStore';
 import { canEditBackupProjectsLocally } from '../utils/localEditAccess';
@@ -16,8 +16,10 @@ function sanitizeFileNamePart(value: string): string {
   return value.trim().replace(/[\\/:*?"<>|]+/g, '_') || '無題のプロジェクト';
 }
 
+// 日付を付けると保存のたびに別ファイルが増えて管理しにくいため、
+// プロジェクト名だけの固定のファイル名にする（例: rooted-卒業論文.json）
 function projectExportFileName(project: Project): string {
-  return `rooted-${sanitizeFileNamePart(project.title)}-${todayDateKey()}.json`;
+  return `rooted-${sanitizeFileNamePart(project.title)}.json`;
 }
 
 function buildProjectExportPayload(project: Project) {
@@ -193,7 +195,9 @@ export default function Header({
     setImportPending({ data: projectData, isReplacing, title: projectTitle });
   };
 
-  const handleSaveOverwrite = async () => {
+  // chooseNewLocation=trueのときは覚えている保存先を使わず、保存先を選ぶ画面を出して
+  // 選んだファイルをこのプロジェクトの新しい保存先として覚え直す（「保存先を変更」）
+  const handleSaveOverwrite = async (chooseNewLocation = false) => {
     setIsBackupMenuOpen(false);
     if (!currentProject) return;
 
@@ -203,10 +207,11 @@ export default function Header({
     }
 
     try {
-      let handle =
-        saveFileHandlesRef.current.get(currentProject.id) ??
-        (await getStoredFileHandle(currentProject.id)) ??
-        undefined;
+      let handle = chooseNewLocation
+        ? undefined
+        : (saveFileHandlesRef.current.get(currentProject.id) ??
+          (await getStoredFileHandle(currentProject.id)) ??
+          undefined);
 
       if (!handle) {
         handle = await window.showSaveFilePicker({
@@ -407,7 +412,7 @@ export default function Header({
                         ...styles.backupMenuItem,
                         ...(currentProject ? {} : styles.backupMenuItemDisabled),
                       }}
-                      onClick={handleSaveOverwrite}
+                      onClick={() => void handleSaveOverwrite()}
                       disabled={!currentProject}
                       title={
                         isFileSystemAccessSupported
@@ -420,6 +425,23 @@ export default function Header({
                         上書き保存{isFileSystemAccessSupported ? '' : '（新規DL）'}
                       </span>
                     </button>
+
+                    {isFileSystemAccessSupported && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        style={{
+                          ...styles.backupMenuItem,
+                          ...(currentProject ? {} : styles.backupMenuItemDisabled),
+                        }}
+                        onClick={() => void handleSaveOverwrite(true)}
+                        disabled={!currentProject}
+                        title="保存するファイルを選び直します。次からの上書き保存はここで選んだファイルに書き込みます"
+                      >
+                        <span>📁</span>
+                        <span>保存先を変更</span>
+                      </button>
+                    )}
 
                     {canSaveToProject && (
                       <button

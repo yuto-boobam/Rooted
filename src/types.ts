@@ -8,16 +8,28 @@ export type PriorityOrder = number | null;
 export type View = 'dashboard' | 'tree';
 
 /** 1つのタスクノード（木の節 or 葉） */
+/** カードに出す本文。概要メモ・ノート・詳細メモのどれか1つ */
+export type CardBody = 'memo' | 'note' | 'detail';
+
 export type TaskNode = {
   // --- 基本情報 ---
   id: string;
   title: string;
   memo: string; // 概要メモ（1行ほどの短い説明）
   detailMemo: string; // 詳細メモ（具体的な手順・内容など）
+  // ノート（やってみた結果など、作業の後に書く内容）。概要メモ・詳細メモは作業の前に書く内容
+  note: string;
+  // カードに出す本文。'note'（ノート）のときは完了済みでも横線を引かず薄くしない
+  // （結果を見せたいノードだけ目立たせるため）。チェックと達成日はそのまま出す。
+  // 'detail'（詳細メモ）は5行まで省略せずに出す
+  cardBody: CardBody;
 
   // --- 進捗・完了フラグ ---
   completed: boolean;
   progress: number; // 0–100
+  // 保留中。進捗率・期限の警告は未完了と同じ扱いで、見た目（点線の枠・「⏸ 保留」）だけ変える。
+  // 親を保留にすると、その下の子タスクも保留として表示する（子のフラグ自体は変えない）
+  isOnHold: boolean;
 
   // --- 優先タスク ---
   isPriority: boolean;

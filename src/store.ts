@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { User } from '@supabase/supabase-js';
 import type {
+  CardBody,
   Project,
   RightPanelState,
   TaskNode,
@@ -155,8 +156,11 @@ export const makeNode = (
     title: normalizedTitle,
     memo,
     detailMemo,
+    note: '',
+    cardBody: 'memo',
     completed: false,
     progress: 0,
+    isOnHold: false,
 
     isPriority,
     priorityOrder: null,
@@ -238,6 +242,10 @@ function cloneNodeDeep(
       ? {
           completed: false,
           completedAt: null,
+          isOnHold: false,
+          // ノートは元のタスクの結果なので、新しい作業には持ち込まない
+          note: '',
+          cardBody: n.cardBody === 'note' ? 'memo' : n.cardBody,
           isPriority: false,
           priorityOrder: null,
           createdBy: createdBy ?? n.createdBy,
@@ -462,6 +470,8 @@ function recalcProgress(root: TaskNode): TaskNode {
     completedAt: completed
       ? (root.completed ? root.completedAt : todayDateKey())
       : null,
+    // 子がすべて終わって親が完了したら、保留も解除する
+    isOnHold: completed ? false : root.isOnHold,
     isPriority: completed ? false : root.isPriority,
     priorityOrder: completed ? null : root.priorityOrder,
   };
@@ -484,6 +494,12 @@ function updateProjectRoot(project: Project, rootTask: TaskNode): Project {
 
 // ── persist 互換用ノーマライズ ────────────────────────────────────────────
 
+// cardBody導入前（showNoteの真偽値で持っていた頃）のデータも読めるようにする
+function normalizeCardBody(node: Partial<TaskNode> & { showNote?: unknown }): CardBody {
+  if (node.cardBody === 'note' || node.cardBody === 'detail') return node.cardBody;
+  return node.showNote === true ? 'note' : 'memo';
+}
+
 function normalizeTaskNode(
   node: Partial<TaskNode>,
   fallbackCreatedBy = '',
@@ -501,9 +517,14 @@ function normalizeTaskNode(
     title: safeString(node.title, '新しいタスク'),
     memo: safeString(node.memo, ''),
     detailMemo: safeString(node.detailMemo, ''),
+    // ノートの項目が無い古いデータ・バックアップは「ノートなし・概要メモを表示」とみなす
+    note: safeString(node.note, ''),
+    cardBody: normalizeCardBody(node),
 
     completed,
     progress: clampProgress(node.progress),
+    // 保留の項目が無い古いデータ・バックアップは「保留ではない」とみなす
+    isOnHold: !completed && Boolean(node.isOnHold),
 
     isPriority,
     priorityOrder: completed ? null : normalizedPriorityOrder,
@@ -730,6 +751,15 @@ export type AppState = {
     detailMemo: string,
   ) => void;
 
+  updateNodeNote: (projectId: string, nodeId: string, note: string) => void;
+
+  /** カードに出す本文を切り替える。今と同じものを渡すと概要メモの表示に戻す */
+  toggleNodeCardBody: (
+    projectId: string,
+    nodeId: string,
+    body: Exclude<CardBody, 'memo'>,
+  ) => void;
+
   updateNodeDueDate: (
     projectId: string,
     nodeId: string,
@@ -743,6 +773,9 @@ export type AppState = {
   ) => void;
 
   toggleNodePriority: (projectId: string, nodeId: string) => void;
+
+  /** 保留⇔通常を切り替える（完了済みのタスクは対象外） */
+  toggleNodeOnHold: (projectId: string, nodeId: string) => void;
 
   setNodePriority: (
     projectId: string,
@@ -1198,6 +1231,8 @@ export const useAppStore = create<AppState>()(
               completed,
               progress: completed ? 100 : 0,
               completedAt,
+              // 完了にしたら保留は解除する（未完了に戻しても保留には戻さない）
+              isOnHold: completed ? false : node.isOnHold,
               isPriority: completed ? false : node.isPriority,
               priorityOrder: completed ? null : node.priorityOrder,
             }));
@@ -1268,6 +1303,36 @@ export const useAppStore = create<AppState>()(
         }));
       },
 
+      updateNodeNote: (projectId, nodeId, note) => {
+        set((state) => ({
+          projects: state.projects.map((project) => {
+            if (project.id !== projectId) return project;
+
+            const nextRoot = mapNode(project.rootTask, nodeId, (node) => ({
+              ...node,
+              note,
+            }));
+
+            return updateProjectRoot(project, nextRoot);
+          }),
+        }));
+      },
+
+      toggleNodeCardBody: (projectId, nodeId, body) => {
+        set((state) => ({
+          projects: state.projects.map((project) => {
+            if (project.id !== projectId) return project;
+
+            const nextRoot = mapNode(project.rootTask, nodeId, (node) => ({
+              ...node,
+              cardBody: node.cardBody === body ? 'memo' : body,
+            }));
+
+            return updateProjectRoot(project, nextRoot);
+          }),
+        }));
+      },
+
       updateNodeDueDate: (projectId, nodeId, dueDate) => {
         const normalizedDueDate = normalizeDateKey(dueDate);
 
@@ -1300,6 +1365,20 @@ export const useAppStore = create<AppState>()(
               ...node,
               completedAt: normalizedCompletedAt,
             }));
+
+            return updateProjectRoot(project, nextRoot);
+          }),
+        }));
+      },
+
+      toggleNodeOnHold: (projectId, nodeId) => {
+        set((state) => ({
+          projects: state.projects.map((project) => {
+            if (project.id !== projectId) return project;
+
+            const nextRoot = mapNode(project.rootTask, nodeId, (node) =>
+              node.completed ? node : { ...node, isOnHold: !node.isOnHold },
+            );
 
             return updateProjectRoot(project, nextRoot);
           }),

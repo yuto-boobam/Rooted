@@ -9,6 +9,7 @@ import { getDueUrgencyColors } from '../utils/dueDateColor';
 import { daysUntil } from '../utils/dueDate';
 import AccordionSection from './AccordionSection';
 import DrawerLogoutFooter from './DrawerLogoutFooter';
+import { parseDetailLines, toggleChecklistLine } from '../utils/checklist';
 
 type CalendarDay =
     | {
@@ -60,6 +61,9 @@ export default function RightDrawerPanel() {
         (state) => state.updateNodeDetailMemo,
     );
     const toggleNodePriority = useAppStore((state) => state.toggleNodePriority);
+    const toggleNodeOnHold = useAppStore((state) => state.toggleNodeOnHold);
+    const updateNodeNote = useAppStore((state) => state.updateNodeNote);
+    const toggleNodeCardBody = useAppStore((state) => state.toggleNodeCardBody);
     const setNodeCompletion = useAppStore((state) => state.setNodeCompletion);
     const completeNodeAfterDelay = useAppStore(
         (state) => state.completeNodeAfterDelay,
@@ -316,6 +320,10 @@ export default function RightDrawerPanel() {
                                 if (!selectedTask) return;
                                 toggleNodePriority(selectedTask.projectId, selectedTask.node.id);
                             }}
+                            onToggleOnHold={() => {
+                                if (!selectedTask) return;
+                                toggleNodeOnHold(selectedTask.projectId, selectedTask.node.id);
+                            }}
                             onChangeDueDate={(dueDate) => {
                                 if (!selectedTask) return;
                                 updateNodeDueDate(
@@ -339,6 +347,14 @@ export default function RightDrawerPanel() {
                                     selectedTask.node.id,
                                     memo,
                                 );
+                            }}
+                            onChangeNote={(note) => {
+                                if (!selectedTask) return;
+                                updateNodeNote(selectedTask.projectId, selectedTask.node.id, note);
+                            }}
+                            onToggleCardBody={(body) => {
+                                if (!selectedTask) return;
+                                toggleNodeCardBody(selectedTask.projectId, selectedTask.node.id, body);
                             }}
                             onChangeDetailMemo={(detailMemo) => {
                                 if (!selectedTask) return;
@@ -669,22 +685,29 @@ function SelectedTaskEditor({
     task,
     isPending,
     onTogglePriority,
+    onToggleOnHold,
     onChangeDueDate,
     onChangeCompletedAt,
     onChangeMemo,
     onChangeDetailMemo,
+    onChangeNote,
+    onToggleCardBody,
     onComplete,
 }: {
     task: FlatTask | null;
     isPending: boolean;
     onTogglePriority: () => void;
+    onToggleOnHold: () => void;
     onChangeDueDate: (dueDate: string | null) => void;
     onChangeCompletedAt: (completedAt: string | null) => void;
     onChangeMemo: (memo: string) => void;
     onChangeDetailMemo: (detailMemo: string) => void;
+    onChangeNote: (note: string) => void;
+    onToggleCardBody: (body: 'note' | 'detail') => void;
     onComplete: () => void;
 }) {
     const detailMemoRef = useRef<HTMLTextAreaElement>(null);
+    const noteRef = useRef<HTMLTextAreaElement>(null);
 
     // 詳細メモは初期状態を小さくし、入力量に応じて自動で高さが伸びるようにする
     // (resize:verticalによる手動リサイズだと、初期表示のたびに大きな空欄が
@@ -695,6 +718,14 @@ function SelectedTaskEditor({
         el.style.height = 'auto';
         el.style.height = `${el.scrollHeight}px`;
     }, [task?.node.detailMemo, task?.node.id]);
+
+    // ノートも詳細メモと同じく、入力量に応じて高さが伸びるようにする
+    useLayoutEffect(() => {
+        const el = noteRef.current;
+        if (!el) return;
+        el.style.height = 'auto';
+        el.style.height = `${el.scrollHeight}px`;
+    }, [task?.node.note, task?.node.id]);
 
     if (!task) {
         return (
@@ -760,10 +791,60 @@ function SelectedTaskEditor({
                     />
                 </label>
 
+                {/* 詳細メモの手順（行頭の [ ] / [x]）を、番号付きのチェックボックスで操作する */}
+                <DetailChecklist
+                    detailMemo={task.node.detailMemo}
+                    onChange={onChangeDetailMemo}
+                />
+
+                {/* ノート: 作業の後に書く結果など（概要メモ・詳細メモは作業の前に書く内容） */}
+                <label style={styles.inputLabel}>
+                    ノート
+                    <textarea
+                        ref={noteRef}
+                        value={task.node.note}
+                        style={styles.detailTextarea}
+                        placeholder="結果・わかったことなどを入力..."
+                        rows={1}
+                        onChange={(event) => onChangeNote(event.target.value)}
+                    />
+                </label>
+
                 <div style={styles.selectedButtonGrid}>
                     <button type="button" style={styles.secondaryButton} onClick={onTogglePriority}>
                         {task.node.isPriority ? '優先から外す' : '優先に追加'}
                     </button>
+
+                    {/* カードに出す本文の切り替え（押し直すと概要メモの表示に戻る） */}
+                    <button
+                        type="button"
+                        style={styles.secondaryButton}
+                        aria-pressed={task.node.cardBody === 'note'}
+                        onClick={() => onToggleCardBody('note')}
+                    >
+                        {task.node.cardBody === 'note' ? '📝 概要メモを表示' : '📝 ノートを表示'}
+                    </button>
+
+                    <button
+                        type="button"
+                        style={styles.secondaryButton}
+                        aria-pressed={task.node.cardBody === 'detail'}
+                        onClick={() => onToggleCardBody('detail')}
+                    >
+                        {task.node.cardBody === 'detail' ? '📄 概要メモを表示' : '📄 詳細メモを表示'}
+                    </button>
+
+                    {/* 保留⇔通常の切り替え（完了済みは保留にできないので出さない） */}
+                    {!task.node.completed && (
+                        <button
+                            type="button"
+                            style={styles.secondaryButton}
+                            aria-pressed={task.node.isOnHold}
+                            onClick={onToggleOnHold}
+                        >
+                            {task.node.isOnHold ? '⏸ 保留を解除' : '⏸ 保留にする'}
+                        </button>
+                    )}
 
                     {!task.node.completed && (
                         <button
@@ -778,6 +859,51 @@ function SelectedTaskEditor({
                 </div>
             </div>
         </section>
+    );
+}
+
+function DetailChecklist({
+    detailMemo,
+    onChange,
+}: {
+    detailMemo: string;
+    onChange: (detailMemo: string) => void;
+}) {
+    const items = parseDetailLines(detailMemo).filter((line) => line.kind === 'check');
+    if (items.length === 0) {
+        return (
+            <p style={styles.checklistHint}>
+                詳細メモの行頭に「[ ]」と書くと、チェックできる手順になります
+            </p>
+        );
+    }
+    const done = items.filter((item) => item.checked).length;
+
+    return (
+        <div style={styles.checklistBox}>
+            <div style={styles.checklistHeader}>
+                手順 {done}/{items.length}
+            </div>
+            {items.map((item) => (
+                <label key={item.lineIndex} style={styles.checklistItem}>
+                    <input
+                        type="checkbox"
+                        checked={item.checked}
+                        onChange={() => onChange(toggleChecklistLine(detailMemo, item.lineIndex))}
+                    />
+                    <span style={styles.checklistNumber}>{item.number}.</span>
+                    <span
+                        style={
+                            item.checked
+                                ? { textDecoration: 'line-through', color: 'var(--text-muted)' }
+                                : undefined
+                        }
+                    >
+                        {item.text || '（手順の内容なし）'}
+                    </span>
+                </label>
+            ))}
+        </div>
     );
 }
 
@@ -1426,6 +1552,44 @@ const styles: Record<string, CSSProperties> = {
         minHeight: 34,
         outline: 'none',
         overflow: 'hidden',
+    },
+
+    checklistHint: {
+        margin: '-4px 0 0',
+        fontSize: 10.5,
+        color: 'var(--text-muted)',
+    },
+
+    checklistBox: {
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 4,
+        marginTop: -4,
+        padding: '8px 10px',
+        borderRadius: 10,
+        border: '1px solid var(--border)',
+        background: 'var(--bg-base)',
+    },
+
+    checklistHeader: {
+        fontSize: 11,
+        fontWeight: 800,
+        color: 'var(--text-secondary)',
+    },
+
+    checklistItem: {
+        display: 'flex',
+        alignItems: 'flex-start',
+        gap: 6,
+        fontSize: 12,
+        lineHeight: 1.5,
+        color: 'var(--text-primary)',
+        cursor: 'pointer',
+    },
+
+    checklistNumber: {
+        color: 'var(--text-secondary)',
+        minWidth: 16,
     },
 
     selectedButtonGrid: {

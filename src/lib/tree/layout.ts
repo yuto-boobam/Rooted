@@ -44,7 +44,7 @@ export function computeTreeLayout<T extends TreeNodeLike>(
   desiredWidths?: Record<string, number>,
   options: TreeLayoutOptions = {},
 ): TreeLayout {
-  const { perNodeWidth = false, extraWidths, branchRelativeX = false } = options;
+  const { perNodeWidth = false, extraWidths, branchRelativeX = false, maxWidths } = options;
   const {
     cardWidth,
     minCardWidth = cardWidth,
@@ -54,6 +54,9 @@ export function computeTreeLayout<T extends TreeNodeLike>(
     defaultNodeHeight,
     defaultRootHeight,
   } = config;
+
+  // ノードごとの幅の上限（options.maxWidths があればそちら）
+  const maxWidthOf = (id: string) => maxWidths?.[id] ?? cardWidth;
 
   const heightOf = (id: string, isRoot: boolean) =>
     heights[id] ?? (isRoot ? defaultRootHeight : defaultNodeHeight);
@@ -67,7 +70,7 @@ export function computeTreeLayout<T extends TreeNodeLike>(
   const collectWidths = (node: TreeNodeLike, depth: number) => {
     if (depth > 0) {
       const desired = desiredWidths?.[node.id] ?? cardWidth;
-      const clamped = Math.min(cardWidth, Math.max(minCardWidth, desired));
+      const clamped = Math.min(maxWidthOf(node.id), Math.max(minCardWidth, desired));
       columnWidths[depth] = Math.max(columnWidths[depth] ?? minCardWidth, clamped);
     }
     if (isExpanded(node, depth)) {
@@ -80,9 +83,10 @@ export function computeTreeLayout<T extends TreeNodeLike>(
 
   // 各カードの幅（ルートは rootWidth、perNodeWidth なら自分の希望幅、それ以外は列幅）
   const nodeWidthOf = (id: string, depth: number) => {
-    if (depth === 0 || !perNodeWidth) return widthAt(depth);
+    if (depth === 0) return widthAt(depth);
+    if (!perNodeWidth) return Math.min(widthAt(depth), maxWidthOf(id));
     const desired = desiredWidths?.[id] ?? widthAt(depth);
-    return Math.min(widthAt(depth), Math.max(minCardWidth, desired));
+    return Math.min(widthAt(depth), maxWidthOf(id), Math.max(minCardWidth, desired));
   };
 
   // 列の右端までの幅: カードのはみ出し（extraWidths）を含めた、その列で一番右に出る位置

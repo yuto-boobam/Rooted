@@ -182,6 +182,20 @@ describe('computeTreeLayout', () => {
       expect(layout.positions.get('a')?.x).toBe(CONFIG.rootWidth + 10 + CONFIG.gapX);
       expect(layout.width).toBe(CONFIG.rootWidth + 10 + CONFIG.gapX + CONFIG.cardWidth + 20);
     });
+
+    it('maxWidths を指定したノードだけ cardWidth より広くでき、同じ列の他のカードは cardWidth のまま', () => {
+      const root = node('root', [node('a', [node('a1')]), node('b')]);
+      const desired = { a: 300, b: 300, a1: 110 };
+
+      const layout = computeTreeLayout(root, new Set(), {}, WIDTH_CONFIG, desired, {
+        perNodeWidth: true,
+        maxWidths: { a: 240 },
+      });
+
+      expect(layout.positions.get('a')?.width).toBe(240);
+      expect(layout.positions.get('b')?.width).toBe(CONFIG.cardWidth);
+      expect(layout.positions.get('a1')?.x).toBe(190 + 240 + CONFIG.gapX);
+    });
   });
   describe('枝ごとの横位置（branchRelativeX）', () => {
     const WIDTH_CONFIG: TreeLayoutConfig = { ...CONFIG, minCardWidth: 100 };

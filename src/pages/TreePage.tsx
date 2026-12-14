@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../store';
 import { Breadcrumb } from '../components/Breadcrumb';
 import { TaskNodeCard } from '../components/TaskNodeCard';
@@ -19,7 +19,8 @@ import {
   type TreeColumn,
 } from '../lib/tree';
 import { SAMPLE_PROJECT_ID, TUTORIAL_NODE_ID } from '../data/guestSampleProject';
-import { estimateTreeCardWidths, resetNodeCardWidthCache } from '../utils/nodeCardWidth';
+import { estimateTreeCardWidths } from '../utils/nodeCardWidth';
+import { TREE_FONT_FAMILY } from '../utils/cardTypography';
 import { GuideConnector, type GuideTargetAnchor } from '../components/GuideConnector';
 import {
   hasGuestFinishedDrawerGuide,
@@ -33,6 +34,8 @@ import {
   MAX_ZOOM,
   ZOOM_STEP,
   DEFAULT_ZOOM,
+  CANVAS_ZOOM_BASE,
+  LONG_BODY_EXTRA_WIDTH,
   DRAWER_RESERVED_WIDTH,
 } from './TreePage.config';
 
@@ -87,8 +90,13 @@ export function TreePage() {
     addSiblingNode,
     deleteNode,
     toggleComplete,
+    updateNodeCompletedAt,
+    toggleNodeOnHold,
     updateNodeTitle,
     updateNodeMemo,
+    updateNodeNote,
+    toggleNodeCardBody,
+    updateNodeDetailMemo,
     moveNode,
 
     isCopyModeActive,
@@ -141,6 +149,19 @@ export function TreePage() {
   const rootId = root?.id ?? null;
   const accentColor = project?.color ?? '#3b82f6';
 
+  // 祖先のどれかが保留中のノード（自分自身の保留は含めない）。親を保留にすると、
+  // その下の子タスクもまとめて保留として表示するために使う
+  const heldByAncestorIds = useMemo(() => {
+    const ids = new Set<string>();
+    const visit = (node: TaskNode, ancestorHeld: boolean) => {
+      if (ancestorHeld) ids.add(node.id);
+      const selfHeld = node.isOnHold && !node.completed;
+      node.children.forEach((child) => visit(child, ancestorHeld || selfHeld));
+    };
+    if (root) visit(root, false);
+    return ids;
+  }, [root]);
+
   // ── タスク追加モーダルの状態
   const [modal, setModal] = useState<ModalState>({ open: false });
 
@@ -148,7 +169,10 @@ export function TreePage() {
   const [nodePendingDelete, setNodePendingDelete] = useState<TaskNode | null>(null);
 
   // ── 画面比率（ズーム）
+  // zoom はズームバーに出す表示上の倍率。ツリーに実際にかけるCSS zoomは canvasZoom
+  // （表示の100% = 実際の0.8倍。TreePage.config.ts の CANVAS_ZOOM_BASE を参照）
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
+  const canvasZoom = zoom * CANVAS_ZOOM_BASE;
 
   // ── ドラッグで画面を動かす（パン）
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -211,6 +235,86 @@ export function TreePage() {
     },
     [],
   );
+
+  // ── 背景を押したまま（パン中に）ホイールを回すと縮尺を変える
+  // 通常のホイールはこれまでどおり縦スクロールのまま残し、ボタンを押している間だけ
+  // ズームに切り替える。カーソル下の位置が動かないよう、ズーム後にスクロール位置を補正する
+  const wheelAnchorRef = useRef<{
+    contentX: number;
+    contentY: number;
+    viewX: number;
+    viewY: number;
+  } | null>(null);
+  const wheelDeltaRef = useRef(0);
+  const zoomRef = useRef(zoom);
+  useEffect(() => {
+    zoomRef.current = zoom;
+  }, [zoom]);
+
+  useEffect(() => {
+    const scrollEl = scrollRef.current;
+    if (!scrollEl) return;
+
+    // 1ノッチ（約100px）で ZOOM_STEP 1段分。トラックパッドの細かいイベントは
+    // 積算して、一定量たまるごとに1段だけ動かす
+    const DELTA_PER_STEP = 100;
+
+    const handleWheel = (event: WheelEvent) => {
+      if (!panStateRef.current) return;
+      // passive: false で登録しているので、ページのスクロールを止められる
+      event.preventDefault();
+
+      const deltaPx = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaY;
+      wheelDeltaRef.current += deltaPx;
+      const steps = Math.trunc(wheelDeltaRef.current / DELTA_PER_STEP);
+      if (steps === 0) return;
+      wheelDeltaRef.current -= steps * DELTA_PER_STEP;
+
+      const currentZoom = zoomRef.current;
+      // 下に回す（deltaY > 0）と縮小、上に回すと拡大
+      const nextZoom = clampZoom(currentZoom - steps * ZOOM_STEP);
+      if (nextZoom === currentZoom) return;
+
+      const rect = scrollEl.getBoundingClientRect();
+      const viewX = event.clientX - rect.left;
+      const viewY = event.clientY - rect.top;
+      const currentCanvasZoom = currentZoom * CANVAS_ZOOM_BASE;
+      wheelAnchorRef.current = {
+        contentX: (scrollEl.scrollLeft + viewX) / currentCanvasZoom,
+        contentY: (scrollEl.scrollTop + viewY) / currentCanvasZoom,
+        viewX,
+        viewY,
+      };
+      zoomRef.current = nextZoom;
+      setZoom(nextZoom);
+    };
+
+    scrollEl.addEventListener('wheel', handleWheel, { passive: false });
+    return () => scrollEl.removeEventListener('wheel', handleWheel);
+    // プロジェクト読込前は早期returnでスクロール領域自体が無いので、
+    // ツリーが描画されてから（rootIdが決まってから）登録し直す
+  }, [rootId]);
+
+  // ホイールズーム後、描画サイズが変わった直後（画面に出る前）にスクロール位置を補正する
+  useLayoutEffect(() => {
+    const anchor = wheelAnchorRef.current;
+    const scrollEl = scrollRef.current;
+    if (!anchor || !scrollEl) return;
+    wheelAnchorRef.current = null;
+
+    scrollEl.scrollLeft = anchor.contentX * canvasZoom - anchor.viewX;
+    scrollEl.scrollTop = anchor.contentY * canvasZoom - anchor.viewY;
+
+    // パンの基準点を今の位置に取り直す。古い基準のままだと、次にマウスを
+    // 動かした瞬間にズーム前のスクロール位置へ引き戻されてしまう
+    const panState = panStateRef.current;
+    if (panState) {
+      panState.scrollLeft = scrollEl.scrollLeft;
+      panState.scrollTop = scrollEl.scrollTop;
+      panState.startX = anchor.viewX + scrollEl.getBoundingClientRect().left;
+      panState.startY = anchor.viewY + scrollEl.getBoundingClientRect().top;
+    }
+  }, [canvasZoom]);
 
   // モーダルを開くヘルパー
   const openChildModal = useCallback((targetId: string) => {
@@ -545,20 +649,25 @@ export function TreePage() {
   );
 
   // ── 各ノードの実測高さから座標を計算（子ノード群の中心に親を合わせる）
-  const nodeHeights = useNodeHeights(zoom);
+  const nodeHeights = useNodeHeights(canvasZoom);
 
   // ── 列ごとの幅: 各カードの中身が収まる幅を文字幅から見積もり、列内の最大値に揃える。
-  // Webフォントの読み込みが終わると文字幅が変わるため、その時点で測り直す
+  // Webフォントの読み込みが終わると文字幅が変わるため、その時点で測り直す。
+  // 日本語のWebフォントは文字の範囲ごとに分かれていて、その範囲の文字が画面に出た時点で
+  // 追加で読み込まれるので、最初の1回（ready）だけでなく読み込みが終わるたびに測り直す
   const [fontsLoadedTick, setFontsLoadedTick] = useState(0);
   useEffect(() => {
+    const fonts = document.fonts;
+    if (!fonts) return;
     let cancelled = false;
-    document.fonts?.ready.then(() => {
-      if (cancelled) return;
-      resetNodeCardWidthCache();
-      setFontsLoadedTick((tick) => tick + 1);
-    });
+    const bump = () => {
+      if (!cancelled) setFontsLoadedTick((tick) => tick + 1);
+    };
+    fonts.ready.then(bump);
+    fonts.addEventListener('loadingdone', bump);
     return () => {
       cancelled = true;
+      fonts.removeEventListener('loadingdone', bump);
     };
   }, []);
 
@@ -579,6 +688,21 @@ export function TreePage() {
     return { [lastSelectedId]: selectedCardExtraWidth(lastSelectedId === root.id) };
   }, [root, lastSelectedId, activeSelectionMode]);
 
+  // ノート・詳細メモを表示しているカードだけ幅の上限を広げ、長い文章を少し多く入れる
+  // （選択していなくても広げる）
+  const longBodyMaxWidths = useMemo(() => {
+    const widths: Record<string, number> = {};
+    if (!root) return widths;
+    const visit = (node: TaskNode) => {
+      if (node.cardBody !== 'memo') {
+        widths[node.id] = TREE_LAYOUT_CONFIG.cardWidth + LONG_BODY_EXTRA_WIDTH;
+      }
+      node.children.forEach(visit);
+    };
+    root.children.forEach(visit);
+    return widths;
+  }, [root]);
+
   const layout = useMemo(() => {
     if (!root) return null;
     return computeTreeLayout(
@@ -592,9 +716,11 @@ export function TreePage() {
         perNodeWidth: true,
         extraWidths: selectedCardExtra,
         branchRelativeX: compactBranchLayout,
+        maxWidths: longBodyMaxWidths,
       },
     );
   }, [
+    longBodyMaxWidths,
     root,
     collapsedSet,
     nodeHeights,
@@ -727,8 +853,8 @@ export function TreePage() {
         <div
           style={{
             position: 'relative',
-            width: ((layout?.width ?? 0) + CANVAS_PADDING * 2) * zoom + DRAWER_RESERVED_WIDTH,
-            height: ((layout?.height ?? 0) + CANVAS_PADDING * 2) * zoom,
+            width: ((layout?.width ?? 0) + CANVAS_PADDING * 2) * canvasZoom + DRAWER_RESERVED_WIDTH,
+            height: ((layout?.height ?? 0) + CANVAS_PADDING * 2) * canvasZoom,
           }}
         >
           <div
@@ -737,21 +863,23 @@ export function TreePage() {
                 position: 'absolute',
                 top: 0,
                 left: 0,
-                width: (layout?.width ?? 0) + CANVAS_PADDING * 2 + DRAWER_RESERVED_WIDTH / zoom,
+                width: (layout?.width ?? 0) + CANVAS_PADDING * 2 + DRAWER_RESERVED_WIDTH / canvasZoom,
                 height: (layout?.height ?? 0) + CANVAS_PADDING * 2,
+                // ツリー内の文字は BIZ UDPゴシック（src/utils/cardTypography.ts）
+                fontFamily: TREE_FONT_FAMILY,
                 // transform: scale() は等倍で描いた文字を後から縮小するため、縮小時に
                 // 文字がにじむ。CSS zoom はその倍率でレイアウト・フォント描画をやり直す
                 // ので、どの倍率でも文字がくっきり表示される。子孫要素の
                 // getBoundingClientRect() はtransform時と同じく「画面上の見た目の値」を
                 // 返すため、接続線等の「実測値 ÷ zoom」の座標計算はそのまま使える
-                zoom,
+                zoom: canvasZoom,
                 cursor: isPanning ? 'grabbing' : 'grab',
                 userSelect: isPanning ? 'none' : undefined,
               }}
             >
               <ConnectionsOverlay
                 columns={columns}
-                zoom={zoom}
+                zoom={canvasZoom}
                 layout={layout}
               />
 
@@ -763,7 +891,7 @@ export function TreePage() {
                   targetNodeId={guideTargetId}
                   targetAnchor={guideTargetAnchor}
                   text={guideBubbleText}
-                  zoom={zoom}
+                  zoom={canvasZoom}
                 />
               )}
 
@@ -787,12 +915,20 @@ export function TreePage() {
                   accentColor={accentColor}
                   onClick={() => selectNode(root.id)}
                   onToggleComplete={() => toggleComplete(project.id, root.id)}
+                  onChangeCompletedAt={(date) =>
+                    updateNodeCompletedAt(project.id, root.id, date)
+                  }
                   onUpdateTitle={(title) =>
                     updateNodeTitle(project.id, root.id, title)
                   }
                   onUpdateMemo={(memo) =>
                     updateNodeMemo(project.id, root.id, memo)
                   }
+                  onUpdateNote={(note) => updateNodeNote(project.id, root.id, note)}
+                  onUpdateDetailMemo={(detailMemo) =>
+                    updateNodeDetailMemo(project.id, root.id, detailMemo)
+                  }
+                  onToggleCardBody={(body) => toggleNodeCardBody(project.id, root.id, body)}
                   onAddChild={() => openChildModal(root.id)}
                   onAddSibling={() => {
                     // rootには兄弟なし
@@ -857,12 +993,22 @@ export function TreePage() {
                         onToggleComplete={() =>
                           toggleComplete(project.id, node.id)
                         }
+                        onChangeCompletedAt={(date) =>
+                          updateNodeCompletedAt(project.id, node.id, date)
+                        }
+                        onToggleOnHold={() => toggleNodeOnHold(project.id, node.id)}
+                        isOnHoldInherited={heldByAncestorIds.has(node.id)}
                         onUpdateTitle={(title) =>
                           updateNodeTitle(project.id, node.id, title)
                         }
                         onUpdateMemo={(memo) =>
                           updateNodeMemo(project.id, node.id, memo)
                         }
+                        onUpdateNote={(note) => updateNodeNote(project.id, node.id, note)}
+                        onUpdateDetailMemo={(detailMemo) =>
+                          updateNodeDetailMemo(project.id, node.id, detailMemo)
+                        }
+                        onToggleCardBody={(body) => toggleNodeCardBody(project.id, node.id, body)}
                         onAddChild={() => openChildModal(node.id)}
                         onAddSibling={() => openSiblingModal(node.id)}
                         onDelete={() => setNodePendingDelete(node)}
@@ -918,6 +1064,9 @@ export function TreePage() {
                         }}
                         onToggleComplete={() => {
                           // フェードアウト中は操作不可
+                        }}
+                        onChangeCompletedAt={() => {
+                          // フェードアウト中は操作不可（日付の見た目だけ残す）
                         }}
                         onUpdateTitle={() => {
                           // フェードアウト中は操作不可
@@ -1262,6 +1411,11 @@ function DropZone({
 // 画面比率（ズーム）バー: PowerPointなどの下部ズームバーに相当
 // ────────────────────────────────────────────────────────────
 
+/** ズーム値を許容範囲に収め、小数第2位で丸める（浮動小数の誤差で 0.30000004 等にならないように） */
+function clampZoom(value: number) {
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(value * 100) / 100));
+}
+
 function ZoomBar({
   zoom,
   onChange,
@@ -1269,8 +1423,7 @@ function ZoomBar({
   zoom: number;
   onChange: (zoom: number) => void;
 }) {
-  const clamp = (value: number) =>
-    Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(value * 100) / 100));
+  const clamp = clampZoom;
 
   return (
     <div

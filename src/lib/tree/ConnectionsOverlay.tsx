@@ -78,9 +78,14 @@ export function ConnectionsOverlay<T extends TreeNodeLike>({
 
         // 子の左端中央
         const endX = round1((childRect.left - svgRect.left) / zoom);
-        const endY = round1(
+        const measuredEndY = round1(
           (childRect.top + childRect.height / 2 - svgRect.top) / zoom,
         );
+        // 親と子の中心の高さがほぼ同じ（差が1未満）なら、終点を始点の高さにそろえて
+        // 完全な水平線にする。0.1〜0.2だけ傾いた線は途中で画面のピクセルの境目をまたぎ、
+        // そこから先だけアンチエイリアスのかかり方が変わって濃さが違って見えるため
+        const endY =
+          Math.abs(measuredEndY - startY) < 1 ? startY : measuredEndY;
 
         // 滑らかなベジェ曲線の制御点（最小値はTREE_LAYOUT_CONFIGの0.8倍化に合わせて調整済み）
         const distanceX = Math.max((endX - startX) / 2, 16);

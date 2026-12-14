@@ -67,13 +67,16 @@ export function estimateNodeCardWidth(node: TaskNode): number {
     TITLE_ROW_EXTRA + widestLine(title, 500) + completedChipWidth + holdBadgeWidth,
   ];
 
+  // 詳細メモの表示中は、詳細メモの上に概要メモも出す（完了済みでも出す）
+  if (node.cardBody === 'detail' && node.memo) widths.push(widestLine(node.memo, 400));
+
   // ノート／詳細メモの表示中は、概要メモの代わりにそれを出す（完了済みでも出す）
   if (node.cardBody !== 'memo') {
-    const text =
+    const bodyWidth =
       node.cardBody === 'note'
-        ? node.note || 'ノート（ペンボタンで記入）'
-        : node.detailMemo || '詳細メモ（ペンボタンで記入）';
-    widths.push(NOTE_LEFT_BORDER + NOTE_INDENT + widestLine(text, 400));
+        ? widestLine(node.note || 'ノート（ペンボタンで記入）', 400)
+        : widestLine(node.detailMemo || '詳細メモ（ペンボタンで記入）', 400);
+    widths.push(NOTE_LEFT_BORDER + NOTE_INDENT + bodyWidth);
   }
 
   // 達成済みカードはタイトル行だけに圧縮表示される（ノート／詳細メモは上で足した）

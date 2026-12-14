@@ -58,3 +58,9 @@ export const DEFAULT_ZOOM = 1;
  * CSS zoomで縮めるので、どの倍率でもその大きさのフォントとして描き直され、
  * 文字はにじまない（transform: scale() のような後からの縮小ではない） */
 export const CANVAS_ZOOM_BASE = 0.8;
+
+/** ノート・詳細メモを表示しているカードだけ、幅の上限を cardWidth より広げる量。
+ * 長い文章を出すので、全角3文字ぶん（画面上11px×3）多く入るようにする。
+ * ツリー内の文字は縮小分を割り戻して指定している（src/utils/cardTypography.ts）ので、
+ * 同じく 11 / CANVAS_ZOOM_BASE を1文字として数える */
+export const LONG_BODY_EXTRA_WIDTH = (11 / CANVAS_ZOOM_BASE) * 3;

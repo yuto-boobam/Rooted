@@ -40,8 +40,8 @@ const LONG_BODY_STYLES: Record<
   detail: {
     line: 'var(--text-muted)',
     text: 'var(--card-body-text)',
-    // 5行までは省略せずに見せる。それより長い分は「…」にして全文はタスクパネルで読む
-    maxLines: 5,
+    // 7行までは省略せずに見せる。それより長い分は「…」にして全文はタスクパネルで読む
+    maxLines: 7,
     placeholder: '詳細メモ',
     label: '詳細メモ',
   },
@@ -163,7 +163,10 @@ export function TaskNodeCard({
     if (cardBody === 'note') onUpdateNote?.(text);
     else if (cardBody === 'detail') onUpdateDetailMemo?.(text);
   };
-  const canEditMemo = !node.completed && cardBody === 'memo';
+  // 概要メモを出す場面: 概要メモ表示の未完了カード、または詳細メモ表示のカード
+  // （詳細メモの上に「簡単な概要」として一緒に出す。完了済みでも出す）。ノート表示では出さない
+  const showMemoWithDetail = cardBody === 'detail';
+  const canEditMemo = cardBody === 'memo' ? !node.completed : showMemoWithDetail;
   // 完了済みを薄く・横線付きで目立たなくしないのは、ノートを表示しているときだけ
   const isDimmedCompleted = node.completed && !showNote;
 
@@ -185,20 +188,22 @@ export function TaskNodeCard({
   // メモがあればタイトルとメモを同時に編集でき（ダブルクリックした方にカーソル）、
   // メモが無ければタイトルだけ（空のメモ欄は出さず、カードを大きくしない）。
   // 空のメモを新しく書き足したい場合はペン（編集）ボタンを使う
-  // ノート／詳細メモの表示中は、概要メモの代わりにそれが対象になる
-  const startDoubleClickEdit = (focus: 'title' | 'body') => {
-    const hasBody = longBody ? Boolean(longText) : Boolean(node.memo) && canEditMemo;
-    if (!hasBody) {
+  // ノートの表示中は概要メモの代わりにノートが、詳細メモの表示中は概要メモと詳細メモの両方が対象になる
+  const startDoubleClickEdit = (focus: 'title' | 'memo' | 'long') => {
+    const hasMemo = Boolean(node.memo) && canEditMemo;
+    const hasLong = longBody !== null && Boolean(longText);
+    if (!hasMemo && !hasLong) {
       startTitleEdit();
       return;
     }
     setIsEditMode(true);
     setIsEditingTitle(true);
-    setIsEditingMemo(longBody === null);
+    setIsEditingMemo(canEditMemo);
     setIsEditingLong(longBody !== null);
     setTimeout(() => {
-      const body = longBody ? longRef.current : memoRef.current;
-      focusAtEnd(focus === 'body' ? body : titleRef.current);
+      const target =
+        focus === 'memo' ? memoRef.current : focus === 'long' ? longRef.current : titleRef.current;
+      focusAtEnd(target);
     }, 0);
   };
 
@@ -256,6 +261,9 @@ export function TaskNodeCard({
   const showBodyToggleButtons = showActions && Boolean(onToggleCardBody);
   const basePaddingRight = isRoot ? 14 : 11.2;
   const actionExtra = showActions ? selectedCardExtraWidth(isRoot) : 0;
+  // 概要メモ・ノート・詳細メモは、選択中に右へ広げた部分（ボタンの下の空き）まで文章を
+  // 広げて詰めて表示する。ボタンがあるのはタイトルの行だけなので重ならない
+  const bodyMarginRight = -actionExtra;
 
   // ── キーボード操作（タイトル編集中）
   const handleTitleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -715,6 +723,69 @@ export function TaskNodeCard({
         )}
       </div>
 
+      {/* ── 概要メモ（未完了の概要メモ表示のカード。詳細メモの表示中は完了済みでも、
+          詳細メモの上に「簡単な概要」として一緒に出す） */}
+      {(cardBody === 'memo' ? !node.completed : showMemoWithDetail) && (
+        <>
+          {isEditingMemo ? (
+            <input
+              ref={memoRef}
+              type="text"
+              className="input-inline"
+              placeholder="概要メモを入力..."
+              value={node.memo}
+              autoFocus={!isEditMode}
+              onChange={(e) => onUpdateMemo(e.target.value)}
+              onBlur={(e) => handleEditorBlur(e, () => setIsEditingMemo(false))}
+              onKeyDown={(e) => {
+                // 詳細メモも一緒に編集しているときは、Enterで詳細メモへ移る
+                if (e.key === 'Enter' && isEditMode && isEditingLong) {
+                  e.preventDefault();
+                  focusAtEnd(longRef.current);
+                  return;
+                }
+                if (e.key === 'Enter' || e.key === 'Escape') {
+                  if (isEditMode) exitEditMode();
+                  else setIsEditingMemo(false);
+                }
+              }}
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                fontSize: cardFontPx(11),
+                color: 'var(--card-body-text)',
+                marginRight: bodyMarginRight,
+              }}
+            />
+          ) : ((isRoot && !showMemoWithDetail) || node.memo) && (
+            // メモが空なら行ごと表示しない（ペンボタンの編集モードで追加できる）。
+            // ルートの概要メモ表示だけは空でも案内文を出す
+            <p
+              style={{
+                fontSize: cardFontPx(11),
+                color: node.memo ? 'var(--card-body-text)' : 'var(--text-muted)',
+                marginRight: bodyMarginRight,
+                minHeight: 14.9,
+                lineHeight: 1.35,
+                // 最大2行まで折り返して表示し、3行目以降は「…」で省略する
+                display: '-webkit-box',
+                WebkitBoxOrient: 'vertical',
+                WebkitLineClamp: 2,
+                overflow: 'hidden',
+                overflowWrap: 'anywhere',
+              }}
+              title={node.memo || undefined}
+              onDoubleClick={(e) => {
+                if (selectionMode || isEditMode || isEditingTitle) return;
+                e.stopPropagation();
+                startDoubleClickEdit('memo');
+              }}
+            >
+              {node.memo || '概要メモ（ペンボタンで編集）'}
+            </p>
+          )}
+        </>
+      )}
+
       {/* ── ノート／詳細メモ（その表示に切り替えたノードのみ。完了済みでも出す）。
           左の線で概要メモと見分ける */}
       {longBody && (
@@ -741,6 +812,7 @@ export function TaskNodeCard({
               fontSize: cardFontPx(11),
               lineHeight: 1.35,
               color: LONG_BODY_STYLES[longBody].text,
+              marginRight: bodyMarginRight,
               resize: 'none',
               overflow: 'hidden',
             }}
@@ -753,6 +825,7 @@ export function TaskNodeCard({
               color: longText ? LONG_BODY_STYLES[longBody].text : 'var(--text-muted)',
               borderLeft: `2px solid ${LONG_BODY_STYLES[longBody].line}`,
               paddingLeft: NOTE_INDENT,
+              marginRight: bodyMarginRight,
               whiteSpace: 'pre-line',
               // 決めた行数までは全部見せ、それより長い分は「…」で省略する（全文はタスクパネル）
               display: '-webkit-box',
@@ -765,7 +838,7 @@ export function TaskNodeCard({
             onDoubleClick={(e) => {
               if (selectionMode || isEditMode || isEditingTitle) return;
               e.stopPropagation();
-              startDoubleClickEdit('body');
+              startDoubleClickEdit('long');
             }}
           >
             {longText || `${LONG_BODY_STYLES[longBody].placeholder}（ペンボタンで記入）`}
@@ -776,52 +849,6 @@ export function TaskNodeCard({
       {/* ── 達成済みノードはタイトル＋チェックのみに圧縮（詳細はサイドドロワーで編集） */}
       {!node.completed && (
         <>
-          {/* ── メモ欄（ノート／詳細メモの表示中は出さない） */}
-          {longBody ? null : isEditingMemo ? (
-            <input
-              ref={memoRef}
-              type="text"
-              className="input-inline"
-              placeholder="概要メモを入力..."
-              value={node.memo}
-              autoFocus={!isEditMode}
-              onChange={(e) => onUpdateMemo(e.target.value)}
-              onBlur={(e) => handleEditorBlur(e, () => setIsEditingMemo(false))}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === 'Escape') {
-                  if (isEditMode) exitEditMode();
-                  else setIsEditingMemo(false);
-                }
-              }}
-              onClick={(e) => e.stopPropagation()}
-              style={{ fontSize: cardFontPx(11), color: 'var(--card-body-text)' }}
-            />
-          ) : (isRoot || node.memo) && (
-            // 子カードはメモが空なら行ごと表示しない（ペンボタンの編集モードで追加できる）
-            <p
-              style={{
-                fontSize: cardFontPx(11),
-                color: node.memo ? 'var(--card-body-text)' : 'var(--text-muted)',
-                minHeight: 14.9,
-                lineHeight: 1.35,
-                // 最大2行まで折り返して表示し、3行目以降は「…」で省略する
-                display: '-webkit-box',
-                WebkitBoxOrient: 'vertical',
-                WebkitLineClamp: 2,
-                overflow: 'hidden',
-                overflowWrap: 'anywhere',
-              }}
-              title={node.memo || undefined}
-              onDoubleClick={(e) => {
-                if (selectionMode || isEditMode || isEditingTitle) return;
-                e.stopPropagation();
-                startDoubleClickEdit('body');
-              }}
-            >
-              {node.memo || '概要メモ（ペンボタンで編集）'}
-            </p>
-          )}
-
           {/* ── 期限表示（絵文字は本文より行の高さが大きく、行間が間延びするため行高を詰める） */}
           {node.dueDate && (
             <div

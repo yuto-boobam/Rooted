@@ -35,6 +35,7 @@ import {
   ZOOM_STEP,
   DEFAULT_ZOOM,
   CANVAS_ZOOM_BASE,
+  LONG_BODY_EXTRA_WIDTH,
   DRAWER_RESERVED_WIDTH,
 } from './TreePage.config';
 
@@ -687,6 +688,21 @@ export function TreePage() {
     return { [lastSelectedId]: selectedCardExtraWidth(lastSelectedId === root.id) };
   }, [root, lastSelectedId, activeSelectionMode]);
 
+  // ノート・詳細メモを表示しているカードだけ幅の上限を広げ、長い文章を少し多く入れる
+  // （選択していなくても広げる）
+  const longBodyMaxWidths = useMemo(() => {
+    const widths: Record<string, number> = {};
+    if (!root) return widths;
+    const visit = (node: TaskNode) => {
+      if (node.cardBody !== 'memo') {
+        widths[node.id] = TREE_LAYOUT_CONFIG.cardWidth + LONG_BODY_EXTRA_WIDTH;
+      }
+      node.children.forEach(visit);
+    };
+    root.children.forEach(visit);
+    return widths;
+  }, [root]);
+
   const layout = useMemo(() => {
     if (!root) return null;
     return computeTreeLayout(
@@ -700,9 +716,11 @@ export function TreePage() {
         perNodeWidth: true,
         extraWidths: selectedCardExtra,
         branchRelativeX: compactBranchLayout,
+        maxWidths: longBodyMaxWidths,
       },
     );
   }, [
+    longBodyMaxWidths,
     root,
     collapsedSet,
     nodeHeights,

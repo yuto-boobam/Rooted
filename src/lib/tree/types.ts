@@ -48,6 +48,11 @@ export type TreeLayoutOptions = {
    * 離して置く。各枝は縦に別々の帯を持つため、枝ごとに横位置が違っても重ならない
    */
   branchRelativeX?: boolean;
+  /**
+   * ノードごとの幅の上限（cardWidth の代わりに使う）。長い本文を出すカードだけ
+   * 少し広くしたいときに指定する。指定の無いノードは cardWidth が上限
+   */
+  maxWidths?: Record<string, number>;
 };
 
 /** カードサイズ・間隔などレイアウト計算に必要な寸法設定 */

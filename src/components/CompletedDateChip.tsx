@@ -11,6 +11,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { formatDueDateShort } from '../utils/dueDate';
+import { cardFontPx } from '../utils/cardTypography';
 import { toDateKey, todayDateKey } from '../store';
 
 const WEEK_DAYS = ['日', '月', '火', '水', '木', '金', '土'];
@@ -47,8 +48,9 @@ export function CompletedDateChip({
           marginTop: 1.5,
           padding: '0 3px',
           borderRadius: 4,
-          fontSize: 10,
-          lineHeight: '13px',
+          // ツリーのカード内に置くので、カードの文字と同じく縮小分を割り戻す
+          fontSize: cardFontPx(10),
+          lineHeight: `${cardFontPx(13)}px`,
           fontWeight: 500,
           color: completedAt ? 'var(--text-secondary)' : 'var(--text-muted)',
           background: isOpen ? 'var(--bg-elevated)' : 'transparent',

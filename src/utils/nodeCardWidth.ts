@@ -10,8 +10,9 @@
 import type { TaskNode } from '../types';
 import { formatDueDateShort } from './dueDate';
 import { applyManualLineBreaks } from './textDisplay';
+import { TREE_FONT_FAMILY, cardFontPx } from './cardTypography';
 
-const FONT_SIZE = 11;
+const FONT_SIZE = cardFontPx(11);
 /** 枠線(1px×2) + 左右padding(11.2px×2) */
 const CARD_CHROME = 2 + 11.2 * 2;
 /** タイトル行の文字以外: チェックボックス15 + gap6.4
@@ -31,17 +32,13 @@ export const NOTE_INDENT = 5;
 const SAFETY_MARGIN = 4;
 
 let canvasContext: CanvasRenderingContext2D | null = null;
-let fontFamily: string | null = null;
 
 function measure(text: string, weight: number): number {
   if (!canvasContext) {
     canvasContext = document.createElement('canvas').getContext('2d');
   }
   if (!canvasContext) return 0;
-  if (!fontFamily) {
-    fontFamily = getComputedStyle(document.body).fontFamily || 'sans-serif';
-  }
-  canvasContext.font = `${weight} ${FONT_SIZE}px ${fontFamily}`;
+  canvasContext.font = `${weight} ${FONT_SIZE}px ${TREE_FONT_FAMILY}`;
   return canvasContext.measureText(text).width;
 }
 
@@ -108,7 +105,3 @@ export function estimateTreeCardWidths(root: TaskNode): Record<string, number> {
   return result;
 }
 
-/** Webフォントの読み込み完了後に測り直すため、キャッシュしたフォント名を捨てる */
-export function resetNodeCardWidthCache(): void {
-  fontFamily = null;
-}

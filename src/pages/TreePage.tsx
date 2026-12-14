@@ -19,7 +19,8 @@ import {
   type TreeColumn,
 } from '../lib/tree';
 import { SAMPLE_PROJECT_ID, TUTORIAL_NODE_ID } from '../data/guestSampleProject';
-import { estimateTreeCardWidths, resetNodeCardWidthCache } from '../utils/nodeCardWidth';
+import { estimateTreeCardWidths } from '../utils/nodeCardWidth';
+import { TREE_FONT_FAMILY } from '../utils/cardTypography';
 import { GuideConnector, type GuideTargetAnchor } from '../components/GuideConnector';
 import {
   hasGuestFinishedDrawerGuide,
@@ -650,17 +651,22 @@ export function TreePage() {
   const nodeHeights = useNodeHeights(canvasZoom);
 
   // ── 列ごとの幅: 各カードの中身が収まる幅を文字幅から見積もり、列内の最大値に揃える。
-  // Webフォントの読み込みが終わると文字幅が変わるため、その時点で測り直す
+  // Webフォントの読み込みが終わると文字幅が変わるため、その時点で測り直す。
+  // 日本語のWebフォントは文字の範囲ごとに分かれていて、その範囲の文字が画面に出た時点で
+  // 追加で読み込まれるので、最初の1回（ready）だけでなく読み込みが終わるたびに測り直す
   const [fontsLoadedTick, setFontsLoadedTick] = useState(0);
   useEffect(() => {
+    const fonts = document.fonts;
+    if (!fonts) return;
     let cancelled = false;
-    document.fonts?.ready.then(() => {
-      if (cancelled) return;
-      resetNodeCardWidthCache();
-      setFontsLoadedTick((tick) => tick + 1);
-    });
+    const bump = () => {
+      if (!cancelled) setFontsLoadedTick((tick) => tick + 1);
+    };
+    fonts.ready.then(bump);
+    fonts.addEventListener('loadingdone', bump);
     return () => {
       cancelled = true;
+      fonts.removeEventListener('loadingdone', bump);
     };
   }, []);
 
@@ -841,6 +847,8 @@ export function TreePage() {
                 left: 0,
                 width: (layout?.width ?? 0) + CANVAS_PADDING * 2 + DRAWER_RESERVED_WIDTH / canvasZoom,
                 height: (layout?.height ?? 0) + CANVAS_PADDING * 2,
+                // ツリー内の文字は BIZ UDPゴシック（src/utils/cardTypography.ts）
+                fontFamily: TREE_FONT_FAMILY,
                 // transform: scale() は等倍で描いた文字を後から縮小するため、縮小時に
                 // 文字がにじむ。CSS zoom はその倍率でレイアウト・フォント描画をやり直す
                 // ので、どの倍率でも文字がくっきり表示される。子孫要素の

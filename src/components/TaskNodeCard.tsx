@@ -7,6 +7,7 @@ import { applyManualLineBreaks } from '../utils/textDisplay';
 import { CompletedDateChip } from './CompletedDateChip';
 import { TREE_LAYOUT_CONFIG } from '../pages/TreePage.config';
 import { NOTE_INDENT } from '../utils/nodeCardWidth';
+import { cardFontPx } from '../utils/cardTypography';
 import {
   ACTION_BUTTON_GAP,
   ACTION_ICON_BUTTON_STYLE,
@@ -38,7 +39,7 @@ const LONG_BODY_STYLES: Record<
   },
   detail: {
     line: 'var(--text-muted)',
-    text: 'var(--text-secondary)',
+    text: 'var(--card-body-text)',
     // 5行までは省略せずに見せる。それより長い分は「…」にして全文はタスクパネルで読む
     maxLines: 5,
     placeholder: '詳細メモ',
@@ -421,7 +422,7 @@ export function TaskNodeCard({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            fontSize: 11,
+            fontSize: cardFontPx(11),
             fontWeight: 900,
             zIndex: 25,
             boxShadow: '0 1px 4px rgba(0,0,0,0.35)',
@@ -511,7 +512,7 @@ export function TaskNodeCard({
             onBlur={(e) => handleEditorBlur(e, () => setIsEditingTitle(false))}
             onClick={(e) => e.stopPropagation()}
             style={{
-              fontSize: isRoot ? 13 : 11,
+              fontSize: cardFontPx(isRoot ? 13 : 11),
               lineHeight: 1.4,
               resize: 'none',
               overflow: 'hidden',
@@ -534,7 +535,7 @@ export function TaskNodeCard({
           <span
             className="font-medium flex-1"
             style={{
-              fontSize: isRoot ? 13 : 11,
+              fontSize: cardFontPx(isRoot ? 13 : 11),
               fontWeight: isRoot ? 800 : undefined,
               lineHeight: 1.25,
               color: isDimmedCompleted
@@ -579,8 +580,8 @@ export function TaskNodeCard({
               marginTop: 1.5,
               padding: '0 3px',
               borderRadius: 4,
-              fontSize: 10,
-              lineHeight: '13px',
+              fontSize: cardFontPx(10),
+              lineHeight: `${cardFontPx(13)}px`,
               fontWeight: 600,
               color: 'var(--text-secondary)',
               background: 'var(--bg-elevated)',
@@ -737,7 +738,7 @@ export function TaskNodeCard({
             }}
             onClick={(e) => e.stopPropagation()}
             style={{
-              fontSize: 11,
+              fontSize: cardFontPx(11),
               lineHeight: 1.35,
               color: LONG_BODY_STYLES[longBody].text,
               resize: 'none',
@@ -747,7 +748,7 @@ export function TaskNodeCard({
         ) : (
           <p
             style={{
-              fontSize: 11,
+              fontSize: cardFontPx(11),
               lineHeight: 1.35,
               color: longText ? LONG_BODY_STYLES[longBody].text : 'var(--text-muted)',
               borderLeft: `2px solid ${LONG_BODY_STYLES[longBody].line}`,
@@ -793,14 +794,14 @@ export function TaskNodeCard({
                 }
               }}
               onClick={(e) => e.stopPropagation()}
-              style={{ fontSize: 11, color: 'var(--text-secondary)' }}
+              style={{ fontSize: cardFontPx(11), color: 'var(--card-body-text)' }}
             />
           ) : (isRoot || node.memo) && (
             // 子カードはメモが空なら行ごと表示しない（ペンボタンの編集モードで追加できる）
             <p
               style={{
-                fontSize: 11,
-                color: node.memo ? 'var(--text-secondary)' : 'var(--text-muted)',
+                fontSize: cardFontPx(11),
+                color: node.memo ? 'var(--card-body-text)' : 'var(--text-muted)',
                 minHeight: 14.9,
                 lineHeight: 1.35,
                 // 最大2行まで折り返して表示し、3行目以降は「…」で省略する
@@ -827,12 +828,12 @@ export function TaskNodeCard({
               className="flex items-center font-medium"
               style={{
                 gap: 3.2,
-                fontSize: 11,
+                fontSize: cardFontPx(11),
                 lineHeight: 1.2,
                 color: dueUrgency?.accent ?? 'var(--text-primary)',
               }}
             >
-              <span style={{ fontSize: 10, lineHeight: 1 }}>📅</span>
+              <span style={{ fontSize: cardFontPx(10), lineHeight: 1 }}>📅</span>
               <span>期限: {formatDueDateShort(node.dueDate)}</span>
             </div>
           )}
@@ -844,7 +845,7 @@ export function TaskNodeCard({
                 className="font-medium"
                 style={{
                   flex: '0 0 auto',
-                  fontSize: 11,
+                  fontSize: cardFontPx(11),
                   color: isSelected
                     ? accentColor
                     : (dueUrgency?.accent ?? 'var(--text-primary)'),

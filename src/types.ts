@@ -8,8 +8,8 @@ export type PriorityOrder = number | null;
 export type View = 'dashboard' | 'tree';
 
 /** 1つのタスクノード（木の節 or 葉） */
-/** カードに出す本文。概要メモ・ノート・詳細メモのどれか1つ */
-export type CardBody = 'memo' | 'note' | 'detail';
+/** カードに出す本文。概要メモ・ノート・詳細メモ・手順（詳細メモのチェックボックスの行だけ）のどれか1つ */
+export type CardBody = 'memo' | 'note' | 'detail' | 'steps';
 
 export type TaskNode = {
   // --- 基本情報 ---

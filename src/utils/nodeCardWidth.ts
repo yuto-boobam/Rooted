@@ -33,6 +33,8 @@ export const NOTE_INDENT = 5;
 export const CHECKLIST_COUNT_GAP = 8;
 /** 手順の行のチェックボックス（10px相当）と右の余白（3px相当） */
 const CHECKBOX_WIDTH = cardFontPx(10 + 3);
+/** 手順の表示に切り替えたのに手順が1つも無いときの案内文（TaskNodeCardと共有） */
+export const STEPS_PLACEHOLDER = '手順なし（詳細メモの行頭に [ ] で記入）';
 /** canvasとDOMの描画差・丸め誤差で、ぎりぎり省略記号が出ないようにする余裕 */
 const SAFETY_MARGIN = 4;
 
@@ -51,13 +53,16 @@ function widestLine(text: string, weight: number): number {
   return Math.max(0, ...text.split('\n').map((line) => measure(line, weight)));
 }
 
-/** 詳細メモの一番長い行の幅。手順の行は「1. 」とチェックボックスの分を足す */
-function detailMemoWidth(text: string): number {
+/** 詳細メモの一番長い行の幅。手順の行は「1. 」とチェックボックスの分を足す。
+ * stepsOnly なら手順の行だけを測る（手順の表示では普通の文章の行を出さないため） */
+function detailMemoWidth(text: string, stepsOnly = false): number {
   return Math.max(
     0,
     ...parseDetailLines(text).map((line) =>
       line.kind === 'text'
-        ? measure(line.text, 400)
+        ? stepsOnly
+          ? 0
+          : measure(line.text, 400)
         : measure(`${line.number}. `, 400) + CHECKBOX_WIDTH + measure(line.text, 400),
     ),
   );
@@ -84,17 +89,24 @@ export function estimateNodeCardWidth(node: TaskNode): number {
     TITLE_ROW_EXTRA + widestLine(title, 500) + completedChipWidth + holdBadgeWidth,
   ];
 
-  // 詳細メモの表示中は、詳細メモの上に概要メモも出す（完了済みでも出す）
-  if (node.cardBody === 'detail' && node.memo) widths.push(widestLine(node.memo, 400));
+  // 詳細メモ・手順の表示中は、その上に概要メモも出す（完了済みでも出す）
+  if ((node.cardBody === 'detail' || node.cardBody === 'steps') && node.memo) {
+    widths.push(widestLine(node.memo, 400));
+  }
 
-  // ノート／詳細メモの表示中は、概要メモの代わりにそれを出す（完了済みでも出す）
+  // ノート／詳細メモ／手順の表示中は、概要メモの代わりにそれを出す（完了済みでも出す）
   if (node.cardBody !== 'memo') {
+    const hasSteps = countChecklist(node.detailMemo).total > 0;
     const bodyWidth =
       node.cardBody === 'note'
         ? widestLine(node.note || 'ノート（ペンボタンで記入）', 400)
-        : node.detailMemo
-          ? detailMemoWidth(node.detailMemo)
-          : measure('詳細メモ（ペンボタンで記入）', 400);
+        : node.cardBody === 'steps'
+          ? hasSteps
+            ? detailMemoWidth(node.detailMemo, true)
+            : measure(STEPS_PLACEHOLDER, 400)
+          : node.detailMemo
+            ? detailMemoWidth(node.detailMemo)
+            : measure('詳細メモ（ペンボタンで記入）', 400);
     widths.push(NOTE_LEFT_BORDER + NOTE_INDENT + bodyWidth);
   }
 

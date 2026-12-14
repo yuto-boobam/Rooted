@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useAppStore } from '../store';
-import { COPY_PASTE_MIME_TYPE } from '../types';
+import { COPY_PASTE_MIME_TYPE, type CardBody } from '../types';
 import { flattenProjectTasks, formatCompactPath, type FlatTask } from '../utils/taskTree';
 import { getDueUrgencyColors } from '../utils/dueDateColor';
 import { daysUntil } from '../utils/dueDate';
@@ -703,7 +703,7 @@ function SelectedTaskEditor({
     onChangeMemo: (memo: string) => void;
     onChangeDetailMemo: (detailMemo: string) => void;
     onChangeNote: (note: string) => void;
-    onToggleCardBody: (body: 'note' | 'detail') => void;
+    onToggleCardBody: (body: Exclude<CardBody, 'memo'>) => void;
     onComplete: () => void;
 }) {
     const detailMemoRef = useRef<HTMLTextAreaElement>(null);
@@ -795,6 +795,8 @@ function SelectedTaskEditor({
                 <DetailChecklist
                     detailMemo={task.node.detailMemo}
                     onChange={onChangeDetailMemo}
+                    showOnCard={task.node.cardBody === 'steps'}
+                    onToggleShowOnCard={() => onToggleCardBody('steps')}
                 />
 
                 {/* ノート: 作業の後に書く結果など（概要メモ・詳細メモは作業の前に書く内容） */}
@@ -865,9 +867,14 @@ function SelectedTaskEditor({
 function DetailChecklist({
     detailMemo,
     onChange,
+    showOnCard,
+    onToggleShowOnCard,
 }: {
     detailMemo: string;
     onChange: (detailMemo: string) => void;
+    // カードに手順だけを出す表示（押し直すと概要メモの表示に戻る）
+    showOnCard: boolean;
+    onToggleShowOnCard: () => void;
 }) {
     const items = parseDetailLines(detailMemo).filter((line) => line.kind === 'check');
     if (items.length === 0) {
@@ -881,8 +888,18 @@ function DetailChecklist({
 
     return (
         <div style={styles.checklistBox}>
-            <div style={styles.checklistHeader}>
-                手順 {done}/{items.length}
+            <div style={{ ...styles.checklistHeader, display: 'flex', alignItems: 'center' }}>
+                <span>
+                    手順 {done}/{items.length}
+                </span>
+                <button
+                    type="button"
+                    style={{ ...styles.secondaryButton, marginLeft: 'auto', padding: '2px 8px' }}
+                    aria-pressed={showOnCard}
+                    onClick={onToggleShowOnCard}
+                >
+                    {showOnCard ? '☑ 概要メモを表示' : '☑ 手順をカードに表示'}
+                </button>
             </div>
             {items.map((item) => (
                 <label key={item.lineIndex} style={styles.checklistItem}>

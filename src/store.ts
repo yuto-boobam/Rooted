@@ -496,7 +496,9 @@ function updateProjectRoot(project: Project, rootTask: TaskNode): Project {
 
 // cardBody導入前（showNoteの真偽値で持っていた頃）のデータも読めるようにする
 function normalizeCardBody(node: Partial<TaskNode> & { showNote?: unknown }): CardBody {
-  if (node.cardBody === 'note' || node.cardBody === 'detail') return node.cardBody;
+  if (node.cardBody === 'note' || node.cardBody === 'detail' || node.cardBody === 'steps') {
+    return node.cardBody;
+  }
   return node.showNote === true ? 'note' : 'memo';
 }
 

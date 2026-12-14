@@ -70,14 +70,18 @@ export function estimateNodeCardWidth(node: TaskNode): number {
     TITLE_ROW_EXTRA + widestLine(title, 500) + completedChipWidth + holdBadgeWidth,
   ];
 
-  // ノート表示中は、概要メモの代わりにノートを出す（完了済みでも出す）
-  if (node.showNote) {
-    widths.push(NOTE_LEFT_BORDER + NOTE_INDENT + widestLine(node.note || 'ノート（ペンボタンで記入）', 400));
+  // ノート／詳細メモの表示中は、概要メモの代わりにそれを出す（完了済みでも出す）
+  if (node.cardBody !== 'memo') {
+    const text =
+      node.cardBody === 'note'
+        ? node.note || 'ノート（ペンボタンで記入）'
+        : node.detailMemo || '詳細メモ（ペンボタンで記入）';
+    widths.push(NOTE_LEFT_BORDER + NOTE_INDENT + widestLine(text, 400));
   }
 
-  // 達成済みカードはタイトル行だけに圧縮表示される（ノート表示中のノートは上で足した）
+  // 達成済みカードはタイトル行だけに圧縮表示される（ノート／詳細メモは上で足した）
   if (!node.completed) {
-    if (node.memo && !node.showNote) widths.push(widestLine(node.memo, 400));
+    if (node.memo && node.cardBody === 'memo') widths.push(widestLine(node.memo, 400));
     if (node.dueDate) {
       widths.push(
         DUE_ROW_EXTRA + measure(`期限: ${formatDueDateShort(node.dueDate)}`, 500),

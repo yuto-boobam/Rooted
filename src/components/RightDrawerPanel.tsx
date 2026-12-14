@@ -62,7 +62,7 @@ export default function RightDrawerPanel() {
     const toggleNodePriority = useAppStore((state) => state.toggleNodePriority);
     const toggleNodeOnHold = useAppStore((state) => state.toggleNodeOnHold);
     const updateNodeNote = useAppStore((state) => state.updateNodeNote);
-    const toggleNodeShowNote = useAppStore((state) => state.toggleNodeShowNote);
+    const toggleNodeCardBody = useAppStore((state) => state.toggleNodeCardBody);
     const setNodeCompletion = useAppStore((state) => state.setNodeCompletion);
     const completeNodeAfterDelay = useAppStore(
         (state) => state.completeNodeAfterDelay,
@@ -351,9 +351,9 @@ export default function RightDrawerPanel() {
                                 if (!selectedTask) return;
                                 updateNodeNote(selectedTask.projectId, selectedTask.node.id, note);
                             }}
-                            onToggleShowNote={() => {
+                            onToggleCardBody={(body) => {
                                 if (!selectedTask) return;
-                                toggleNodeShowNote(selectedTask.projectId, selectedTask.node.id);
+                                toggleNodeCardBody(selectedTask.projectId, selectedTask.node.id, body);
                             }}
                             onChangeDetailMemo={(detailMemo) => {
                                 if (!selectedTask) return;
@@ -690,7 +690,7 @@ function SelectedTaskEditor({
     onChangeMemo,
     onChangeDetailMemo,
     onChangeNote,
-    onToggleShowNote,
+    onToggleCardBody,
     onComplete,
 }: {
     task: FlatTask | null;
@@ -702,7 +702,7 @@ function SelectedTaskEditor({
     onChangeMemo: (memo: string) => void;
     onChangeDetailMemo: (detailMemo: string) => void;
     onChangeNote: (note: string) => void;
-    onToggleShowNote: () => void;
+    onToggleCardBody: (body: 'note' | 'detail') => void;
     onComplete: () => void;
 }) {
     const detailMemoRef = useRef<HTMLTextAreaElement>(null);
@@ -808,14 +808,23 @@ function SelectedTaskEditor({
                         {task.node.isPriority ? '優先から外す' : '優先に追加'}
                     </button>
 
-                    {/* カードにノートを出すか概要メモを出すかの切り替え */}
+                    {/* カードに出す本文の切り替え（押し直すと概要メモの表示に戻る） */}
                     <button
                         type="button"
                         style={styles.secondaryButton}
-                        aria-pressed={task.node.showNote}
-                        onClick={onToggleShowNote}
+                        aria-pressed={task.node.cardBody === 'note'}
+                        onClick={() => onToggleCardBody('note')}
                     >
-                        {task.node.showNote ? '📝 概要メモを表示' : '📝 ノートを表示'}
+                        {task.node.cardBody === 'note' ? '📝 概要メモを表示' : '📝 ノートを表示'}
+                    </button>
+
+                    <button
+                        type="button"
+                        style={styles.secondaryButton}
+                        aria-pressed={task.node.cardBody === 'detail'}
+                        onClick={() => onToggleCardBody('detail')}
+                    >
+                        {task.node.cardBody === 'detail' ? '📄 概要メモを表示' : '📄 詳細メモを表示'}
                     </button>
 
                     {/* 保留⇔通常の切り替え（完了済みは保留にできないので出さない） */}

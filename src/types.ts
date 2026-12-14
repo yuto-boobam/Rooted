@@ -8,6 +8,9 @@ export type PriorityOrder = number | null;
 export type View = 'dashboard' | 'tree';
 
 /** 1つのタスクノード（木の節 or 葉） */
+/** カードに出す本文。概要メモ・ノート・詳細メモのどれか1つ */
+export type CardBody = 'memo' | 'note' | 'detail';
+
 export type TaskNode = {
   // --- 基本情報 ---
   id: string;
@@ -16,9 +19,10 @@ export type TaskNode = {
   detailMemo: string; // 詳細メモ（具体的な手順・内容など）
   // ノート（やってみた結果など、作業の後に書く内容）。概要メモ・詳細メモは作業の前に書く内容
   note: string;
-  // カードに概要メモの代わりにノートを出す。完了済みでも横線を引かず薄くしない
-  // （結果を見せたいノードだけ目立たせるため）。チェックと達成日はそのまま出す
-  showNote: boolean;
+  // カードに出す本文。'note'（ノート）のときは完了済みでも横線を引かず薄くしない
+  // （結果を見せたいノードだけ目立たせるため）。チェックと達成日はそのまま出す。
+  // 'detail'（詳細メモ）は5行まで省略せずに出す
+  cardBody: CardBody;
 
   // --- 進捗・完了フラグ ---
   completed: boolean;

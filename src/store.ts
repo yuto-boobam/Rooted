@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { User } from '@supabase/supabase-js';
 import type {
+  CardBody,
   Project,
   RightPanelState,
   TaskNode,
@@ -156,7 +157,7 @@ export const makeNode = (
     memo,
     detailMemo,
     note: '',
-    showNote: false,
+    cardBody: 'memo',
     completed: false,
     progress: 0,
     isOnHold: false,
@@ -244,7 +245,7 @@ function cloneNodeDeep(
           isOnHold: false,
           // ノートは元のタスクの結果なので、新しい作業には持ち込まない
           note: '',
-          showNote: false,
+          cardBody: n.cardBody === 'note' ? 'memo' : n.cardBody,
           isPriority: false,
           priorityOrder: null,
           createdBy: createdBy ?? n.createdBy,
@@ -493,6 +494,12 @@ function updateProjectRoot(project: Project, rootTask: TaskNode): Project {
 
 // ── persist 互換用ノーマライズ ────────────────────────────────────────────
 
+// cardBody導入前（showNoteの真偽値で持っていた頃）のデータも読めるようにする
+function normalizeCardBody(node: Partial<TaskNode> & { showNote?: unknown }): CardBody {
+  if (node.cardBody === 'note' || node.cardBody === 'detail') return node.cardBody;
+  return node.showNote === true ? 'note' : 'memo';
+}
+
 function normalizeTaskNode(
   node: Partial<TaskNode>,
   fallbackCreatedBy = '',
@@ -512,7 +519,7 @@ function normalizeTaskNode(
     detailMemo: safeString(node.detailMemo, ''),
     // ノートの項目が無い古いデータ・バックアップは「ノートなし・概要メモを表示」とみなす
     note: safeString(node.note, ''),
-    showNote: Boolean(node.showNote),
+    cardBody: normalizeCardBody(node),
 
     completed,
     progress: clampProgress(node.progress),
@@ -746,8 +753,12 @@ export type AppState = {
 
   updateNodeNote: (projectId: string, nodeId: string, note: string) => void;
 
-  /** カードにノートを出すか概要メモを出すかを切り替える */
-  toggleNodeShowNote: (projectId: string, nodeId: string) => void;
+  /** カードに出す本文を切り替える。今と同じものを渡すと概要メモの表示に戻す */
+  toggleNodeCardBody: (
+    projectId: string,
+    nodeId: string,
+    body: Exclude<CardBody, 'memo'>,
+  ) => void;
 
   updateNodeDueDate: (
     projectId: string,
@@ -1307,14 +1318,14 @@ export const useAppStore = create<AppState>()(
         }));
       },
 
-      toggleNodeShowNote: (projectId, nodeId) => {
+      toggleNodeCardBody: (projectId, nodeId, body) => {
         set((state) => ({
           projects: state.projects.map((project) => {
             if (project.id !== projectId) return project;
 
             const nextRoot = mapNode(project.rootTask, nodeId, (node) => ({
               ...node,
-              showNote: !node.showNote,
+              cardBody: node.cardBody === body ? 'memo' : body,
             }));
 
             return updateProjectRoot(project, nextRoot);

@@ -35,7 +35,8 @@ const LONG_BODY_STYLES: Record<
   note: {
     line: NOTE_LINE_COLOR,
     text: NOTE_TEXT_COLOR,
-    maxLines: 3,
+    // 詳細メモと同じく7行までは省略せずに見せる
+    maxLines: 7,
     placeholder: 'ノート',
     label: 'ノート',
   },

@@ -237,4 +237,29 @@ describe('computeTreeLayout', () => {
       expect(layout.positions.get('b1')?.x).toBe(depth1X + 120 + CONFIG.gapX);
     });
   });
+  describe('ルートを全体の真ん中に置く（centerRoot）', () => {
+    it('枝の大きさが上下で偏っていても、ルートの中心は全体の高さの真ん中', () => {
+      // 上の枝だけ孫が多く、子の並びに合わせると中央からずれる形
+      const root = node('root', [
+        node('a', [node('a1'), node('a2'), node('a3'), node('a4')]),
+        node('b'),
+        node('c'),
+      ]);
+
+      const aligned = computeTreeLayout(root, new Set(), {}, CONFIG);
+      const centered = computeTreeLayout(root, new Set(), {}, CONFIG, undefined, {
+        centerRoot: true,
+      });
+
+      const centerOf = (layout: typeof aligned) => {
+        const pos = layout.positions.get('root')!;
+        return pos.y + pos.height / 2;
+      };
+      expect(centerOf(aligned)).not.toBeCloseTo(aligned.height / 2);
+      expect(centerOf(centered)).toBeCloseTo(centered.height / 2);
+      // ルート以外の配置は変わらない
+      expect(centered.positions.get('b')).toEqual(aligned.positions.get('b'));
+      expect(centered.height).toBe(aligned.height);
+    });
+  });
 });

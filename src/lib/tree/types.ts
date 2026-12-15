@@ -53,6 +53,12 @@ export type TreeLayoutOptions = {
    * 少し広くしたいときに指定する。指定の無いノードは cardWidth が上限
    */
   maxWidths?: Record<string, number>;
+  /**
+   * true ならルートを子の並びに合わせず、常に木全体の高さの真ん中に置く。
+   * 枝の大きさが上下で偏っていても、ルートが極端に上や下へ寄らない
+   * （ルートと真ん中の子を結ぶ線は少し斜めになることがある）
+   */
+  centerRoot?: boolean;
 };
 
 /** カードサイズ・間隔などレイアウト計算に必要な寸法設定 */

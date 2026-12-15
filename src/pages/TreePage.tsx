@@ -717,6 +717,8 @@ export function TreePage() {
         extraWidths: selectedCardExtra,
         branchRelativeX: compactBranchLayout,
         maxWidths: longBodyMaxWidths,
+        // ルートは枝の偏りに関係なく常に全体の高さの真ん中に置く
+        centerRoot: true,
       },
     );
   }, [

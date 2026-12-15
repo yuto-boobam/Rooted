@@ -35,6 +35,7 @@ export function isNodeExpanded(node: TreeNodeLike, collapsedSet: Set<string>): b
  * 右側の列が後ろへずれる（はみ出したカードの右端から接続線が見えるように）。
  * options.branchRelativeX を指定すると列を揃えず、子は自分の親カードの右端
  * （はみ出し含む）から gapX だけ離して置く（横位置を枝ごとに決める）。
+ * options.centerRoot を指定するとルートは常に木全体の高さの真ん中に来る。
  */
 export function computeTreeLayout<T extends TreeNodeLike>(
   root: T,
@@ -44,7 +45,13 @@ export function computeTreeLayout<T extends TreeNodeLike>(
   desiredWidths?: Record<string, number>,
   options: TreeLayoutOptions = {},
 ): TreeLayout {
-  const { perNodeWidth = false, extraWidths, branchRelativeX = false, maxWidths } = options;
+  const {
+    perNodeWidth = false,
+    extraWidths,
+    branchRelativeX = false,
+    maxWidths,
+    centerRoot = false,
+  } = options;
   const {
     cardWidth,
     minCardWidth = cardWidth,
@@ -221,10 +228,11 @@ export function computeTreeLayout<T extends TreeNodeLike>(
       childCenters.length % 2 === 1
         ? childCenters[(childCenters.length - 1) / 2]
         : (childCenters[0] + childCenters[childCenters.length - 1]) / 2;
-    const nodeY = Math.min(
-      Math.max(rawCenter - own / 2, topY),
-      topY + required - own,
-    );
+    // centerRoot なら、ルートだけは子に合わせず全体（＝自分の持ち場）の真ん中に置く
+    const nodeY =
+      centerRoot && depth === 0
+        ? topY + (required - own) / 2
+        : Math.min(Math.max(rawCenter - own / 2, topY), topY + required - own);
 
     positions.set(node.id, { x, y: nodeY, height: own, width });
     return nodeY + own / 2;

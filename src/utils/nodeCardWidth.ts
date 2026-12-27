@@ -12,6 +12,7 @@ import { formatDueDateShort } from './dueDate';
 import { applyManualLineBreaks } from './textDisplay';
 import { TREE_FONT_FAMILY, cardFontPx } from './cardTypography';
 import { countChecklist, parseDetailLines } from './checklist';
+import { collectAutoHeldIds } from './holdState';
 
 const FONT_SIZE = cardFontPx(11);
 /** 枠線(1px×2) + 左右padding(11.2px×2) */
@@ -68,8 +69,9 @@ function detailMemoWidth(text: string, stepsOnly = false): number {
   );
 }
 
-/** 1枚の子カードの中身が収まる幅(px) */
-export function estimateNodeCardWidth(node: TaskNode): number {
+/** 1枚の子カードの中身が収まる幅(px)。autoHeld は未完了の子がすべて保留のため
+ * 保留扱いになっている（「⏸ 保留」を出す）かどうか */
+export function estimateNodeCardWidth(node: TaskNode, autoHeld = false): number {
   const title = node.title ? applyManualLineBreaks(node.title) : '（タイトルなし）';
   // 達成済みカードはタイトル行の右端に達成日（「✓ 12/9」）を出すので、その分も足す
   // （達成日の記録が無ければ「✓ 未設定」）
@@ -80,9 +82,9 @@ export function estimateNodeCardWidth(node: TaskNode): number {
         500,
       )
     : 0;
-  // 自分が保留中なら、タイトルの後ろに「⏸ 保留」を出す分も足す（チップと同じ寸法）
+  // 保留中（自分か、子からの自動）なら、タイトルの後ろに「⏸ 保留」を出す分も足す（チップと同じ寸法）
   const holdBadgeWidth =
-    !node.completed && node.isOnHold
+    !node.completed && (node.isOnHold || autoHeld)
       ? COMPLETED_CHIP_EXTRA + measure('⏸ 保留', 600)
       : 0;
   const widths = [
@@ -138,9 +140,10 @@ export function estimateNodeCardWidth(node: TaskNode): number {
 /** 木の全ノード（ルート除く）の希望幅をまとめて求める */
 export function estimateTreeCardWidths(root: TaskNode): Record<string, number> {
   const result: Record<string, number> = {};
+  const autoHeldIds = collectAutoHeldIds(root);
   const visit = (node: TaskNode) => {
     node.children.forEach((child) => {
-      result[child.id] = estimateNodeCardWidth(child);
+      result[child.id] = estimateNodeCardWidth(child, autoHeldIds.has(child.id));
       visit(child);
     });
   };

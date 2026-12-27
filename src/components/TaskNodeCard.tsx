@@ -91,6 +91,8 @@ type Props = {
   onToggleOnHold?: () => void;
   // 祖先のどれかが保留中。自分のフラグに関係なく保留として表示する
   isOnHoldInherited?: boolean;
+  // 未完了の子がすべて保留のため、自動で保留扱い。自分のフラグは立っていないが「⏸ 保留」を出す
+  isOnHoldAuto?: boolean;
 
   // 子ノードの開閉（子を持つノードのみ）
   isExpanded?: boolean;
@@ -139,6 +141,7 @@ export function TaskNodeCard({
   onChangeCompletedAt,
   onToggleOnHold,
   isOnHoldInherited = false,
+  isOnHoldAuto = false,
   isExpanded = true,
   onToggleExpand,
   parentId,
@@ -321,9 +324,10 @@ export function TaskNodeCard({
 
   const isLeaf = node.children.length === 0;
   const showCompletedDate = node.completed && Boolean(onChangeCompletedAt) && !isEditingTitle;
-  // 保留の表示: 自分が保留（「⏸ 保留」を出す）か、祖先が保留（点線の枠だけ）。完了済みは対象外
-  const isHeld = !node.completed && (node.isOnHold || isOnHoldInherited);
-  const showHoldBadge = !node.completed && node.isOnHold && !isEditingTitle;
+  // 保留の表示: 自分が保留か、未完了の子がすべて保留（どちらも「⏸ 保留」を出す）か、
+  // 祖先が保留（点線の枠だけ）。完了済みは対象外
+  const isHeld = !node.completed && (node.isOnHold || isOnHoldAuto || isOnHoldInherited);
+  const showHoldBadge = !node.completed && (node.isOnHold || isOnHoldAuto) && !isEditingTitle;
   const progress = node.progress;
 
   // ── 選択時だけ右へ広げて置くボタン（削除はルート以外）。ペンは編集モード中は
@@ -669,7 +673,11 @@ export function TaskNodeCard({
               background: 'var(--bg-elevated)',
               whiteSpace: 'nowrap',
             }}
-            title="保留中（選択して ⏸ ボタンで解除）"
+            title={
+              node.isOnHold
+                ? '保留中（選択して ⏸ ボタンで解除）'
+                : '残っている子タスクがすべて保留のため保留中（子の保留を解除すると戻る）'
+            }
           >
             ⏸ 保留
           </span>

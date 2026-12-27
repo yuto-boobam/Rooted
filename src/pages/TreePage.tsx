@@ -20,6 +20,7 @@ import {
 } from '../lib/tree';
 import { SAMPLE_PROJECT_ID, TUTORIAL_NODE_ID } from '../data/guestSampleProject';
 import { estimateTreeCardWidths } from '../utils/nodeCardWidth';
+import { collectAutoHeldIds } from '../utils/holdState';
 import { TREE_FONT_FAMILY } from '../utils/cardTypography';
 import { GuideConnector, type GuideTargetAnchor } from '../components/GuideConnector';
 import {
@@ -149,18 +150,21 @@ export function TreePage() {
   const rootId = root?.id ?? null;
   const accentColor = project?.color ?? '#3b82f6';
 
+  // 未完了の子がすべて保留のため、自動で保留扱い（「⏸ 保留」を表示）になるノード
+  const autoHeldIds = useMemo(() => (root ? collectAutoHeldIds(root) : new Set<string>()), [root]);
+
   // 祖先のどれかが保留中のノード（自分自身の保留は含めない）。親を保留にすると、
   // その下の子タスクもまとめて保留として表示するために使う
   const heldByAncestorIds = useMemo(() => {
     const ids = new Set<string>();
     const visit = (node: TaskNode, ancestorHeld: boolean) => {
       if (ancestorHeld) ids.add(node.id);
-      const selfHeld = node.isOnHold && !node.completed;
+      const selfHeld = (node.isOnHold || autoHeldIds.has(node.id)) && !node.completed;
       node.children.forEach((child) => visit(child, ancestorHeld || selfHeld));
     };
     if (root) visit(root, false);
     return ids;
-  }, [root]);
+  }, [root, autoHeldIds]);
 
   // ── タスク追加モーダルの状態
   const [modal, setModal] = useState<ModalState>({ open: false });
@@ -717,6 +721,8 @@ export function TreePage() {
         extraWidths: selectedCardExtra,
         branchRelativeX: compactBranchLayout,
         maxWidths: longBodyMaxWidths,
+        // ルートは枝の偏りに関係なく常に全体の高さの真ん中に置く
+        centerRoot: true,
       },
     );
   }, [
@@ -998,6 +1004,7 @@ export function TreePage() {
                         }
                         onToggleOnHold={() => toggleNodeOnHold(project.id, node.id)}
                         isOnHoldInherited={heldByAncestorIds.has(node.id)}
+                        isOnHoldAuto={autoHeldIds.has(node.id)}
                         onUpdateTitle={(title) =>
                           updateNodeTitle(project.id, node.id, title)
                         }

@@ -12,6 +12,7 @@ import { formatDueDateShort } from './dueDate';
 import { applyManualLineBreaks } from './textDisplay';
 import { TREE_FONT_FAMILY, cardFontPx } from './cardTypography';
 import { countChecklist, parseDetailLines } from './checklist';
+import { collectAutoHeldIds } from './holdState';
 
 const FONT_SIZE = cardFontPx(11);
 /** 枠線(1px×2) + 左右padding(11.2px×2) */
@@ -33,6 +34,8 @@ export const NOTE_INDENT = 5;
 export const CHECKLIST_COUNT_GAP = 8;
 /** 手順の行のチェックボックス（10px相当）と右の余白（3px相当） */
 const CHECKBOX_WIDTH = cardFontPx(10 + 3);
+/** 手順の表示に切り替えたのに手順が1つも無いときの案内文（TaskNodeCardと共有） */
+export const STEPS_PLACEHOLDER = '手順なし（詳細メモの行頭に [ ] で記入）';
 /** canvasとDOMの描画差・丸め誤差で、ぎりぎり省略記号が出ないようにする余裕 */
 const SAFETY_MARGIN = 4;
 
@@ -51,20 +54,24 @@ function widestLine(text: string, weight: number): number {
   return Math.max(0, ...text.split('\n').map((line) => measure(line, weight)));
 }
 
-/** 詳細メモの一番長い行の幅。手順の行は「1. 」とチェックボックスの分を足す */
-function detailMemoWidth(text: string): number {
+/** 詳細メモの一番長い行の幅。手順の行は「1. 」とチェックボックスの分を足す。
+ * stepsOnly なら手順の行だけを測る（手順の表示では普通の文章の行を出さないため） */
+function detailMemoWidth(text: string, stepsOnly = false): number {
   return Math.max(
     0,
     ...parseDetailLines(text).map((line) =>
       line.kind === 'text'
-        ? measure(line.text, 400)
+        ? stepsOnly
+          ? 0
+          : measure(line.text, 400)
         : measure(`${line.number}. `, 400) + CHECKBOX_WIDTH + measure(line.text, 400),
     ),
   );
 }
 
-/** 1枚の子カードの中身が収まる幅(px) */
-export function estimateNodeCardWidth(node: TaskNode): number {
+/** 1枚の子カードの中身が収まる幅(px)。autoHeld は未完了の子がすべて保留のため
+ * 保留扱いになっている（「⏸ 保留」を出す）かどうか */
+export function estimateNodeCardWidth(node: TaskNode, autoHeld = false): number {
   const title = node.title ? applyManualLineBreaks(node.title) : '（タイトルなし）';
   // 達成済みカードはタイトル行の右端に達成日（「✓ 12/9」）を出すので、その分も足す
   // （達成日の記録が無ければ「✓ 未設定」）
@@ -75,26 +82,33 @@ export function estimateNodeCardWidth(node: TaskNode): number {
         500,
       )
     : 0;
-  // 自分が保留中なら、タイトルの後ろに「⏸ 保留」を出す分も足す（チップと同じ寸法）
+  // 保留中（自分か、子からの自動）なら、タイトルの後ろに「⏸ 保留」を出す分も足す（チップと同じ寸法）
   const holdBadgeWidth =
-    !node.completed && node.isOnHold
+    !node.completed && (node.isOnHold || autoHeld)
       ? COMPLETED_CHIP_EXTRA + measure('⏸ 保留', 600)
       : 0;
   const widths = [
     TITLE_ROW_EXTRA + widestLine(title, 500) + completedChipWidth + holdBadgeWidth,
   ];
 
-  // 詳細メモの表示中は、詳細メモの上に概要メモも出す（完了済みでも出す）
-  if (node.cardBody === 'detail' && node.memo) widths.push(widestLine(node.memo, 400));
+  // 詳細メモ・手順の表示中は、その上に概要メモも出す（完了済みでも出す）
+  if ((node.cardBody === 'detail' || node.cardBody === 'steps') && node.memo) {
+    widths.push(widestLine(node.memo, 400));
+  }
 
-  // ノート／詳細メモの表示中は、概要メモの代わりにそれを出す（完了済みでも出す）
+  // ノート／詳細メモ／手順の表示中は、概要メモの代わりにそれを出す（完了済みでも出す）
   if (node.cardBody !== 'memo') {
+    const hasSteps = countChecklist(node.detailMemo).total > 0;
     const bodyWidth =
       node.cardBody === 'note'
         ? widestLine(node.note || 'ノート（ペンボタンで記入）', 400)
-        : node.detailMemo
-          ? detailMemoWidth(node.detailMemo)
-          : measure('詳細メモ（ペンボタンで記入）', 400);
+        : node.cardBody === 'steps'
+          ? hasSteps
+            ? detailMemoWidth(node.detailMemo, true)
+            : measure(STEPS_PLACEHOLDER, 400)
+          : node.detailMemo
+            ? detailMemoWidth(node.detailMemo)
+            : measure('詳細メモ（ペンボタンで記入）', 400);
     widths.push(NOTE_LEFT_BORDER + NOTE_INDENT + bodyWidth);
   }
 
@@ -126,9 +140,10 @@ export function estimateNodeCardWidth(node: TaskNode): number {
 /** 木の全ノード（ルート除く）の希望幅をまとめて求める */
 export function estimateTreeCardWidths(root: TaskNode): Record<string, number> {
   const result: Record<string, number> = {};
+  const autoHeldIds = collectAutoHeldIds(root);
   const visit = (node: TaskNode) => {
     node.children.forEach((child) => {
-      result[child.id] = estimateNodeCardWidth(child);
+      result[child.id] = estimateNodeCardWidth(child, autoHeldIds.has(child.id));
       visit(child);
     });
   };

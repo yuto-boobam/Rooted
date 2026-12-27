@@ -6,7 +6,7 @@ import { daysUntil, formatDueDateShort } from '../utils/dueDate';
 import { applyManualLineBreaks } from '../utils/textDisplay';
 import { CompletedDateChip } from './CompletedDateChip';
 import { TREE_LAYOUT_CONFIG } from '../pages/TreePage.config';
-import { CHECKLIST_COUNT_GAP, NOTE_INDENT } from '../utils/nodeCardWidth';
+import { CHECKLIST_COUNT_GAP, NOTE_INDENT, STEPS_PLACEHOLDER } from '../utils/nodeCardWidth';
 import { cardFontPx } from '../utils/cardTypography';
 import { countChecklist, parseDetailLines, toggleChecklistLine } from '../utils/checklist';
 import {
@@ -29,12 +29,14 @@ const NOTE_TEXT_COLOR = `color-mix(in srgb, ${NOTE_LINE_COLOR} 45%, var(--text-p
 // 「作業前に書く内容」なので灰色系にし、紫のノートと見分ける
 const LONG_BODY_STYLES: Record<
   Exclude<CardBody, 'memo'>,
-  { line: string; text: string; maxLines: number; placeholder: string; label: string }
+  // maxLines: null は省略せずに全部出す
+  { line: string; text: string; maxLines: number | null; placeholder: string; label: string }
 > = {
   note: {
     line: NOTE_LINE_COLOR,
     text: NOTE_TEXT_COLOR,
-    maxLines: 3,
+    // 詳細メモと同じく7行までは省略せずに見せる
+    maxLines: 7,
     placeholder: 'ノート',
     label: 'ノート',
   },
@@ -45,6 +47,14 @@ const LONG_BODY_STYLES: Record<
     maxLines: 7,
     placeholder: '詳細メモ',
     label: '詳細メモ',
+  },
+  // 手順: 詳細メモのうちチェックボックスの行だけを出す。手順の数だけ全部見せる
+  steps: {
+    line: 'var(--text-muted)',
+    text: 'var(--card-body-text)',
+    maxLines: null,
+    placeholder: '詳細メモ',
+    label: '手順',
   },
 };
 
@@ -81,6 +91,8 @@ type Props = {
   onToggleOnHold?: () => void;
   // 祖先のどれかが保留中。自分のフラグに関係なく保留として表示する
   isOnHoldInherited?: boolean;
+  // 未完了の子がすべて保留のため、自動で保留扱い。自分のフラグは立っていないが「⏸ 保留」を出す
+  isOnHoldAuto?: boolean;
 
   // 子ノードの開閉（子を持つノードのみ）
   isExpanded?: boolean;
@@ -129,6 +141,7 @@ export function TaskNodeCard({
   onChangeCompletedAt,
   onToggleOnHold,
   isOnHoldInherited = false,
+  isOnHoldAuto = false,
   isExpanded = true,
   onToggleExpand,
   parentId,
@@ -159,21 +172,26 @@ export function TaskNodeCard({
   const cardBody = node.cardBody;
   const showNote = cardBody === 'note';
   const longBody = cardBody === 'memo' ? null : cardBody;
-  const longText = cardBody === 'note' ? node.note : cardBody === 'detail' ? node.detailMemo : '';
+  // 手順の表示でも、編集するのは詳細メモ全体（手順の行はその中に書くため）
+  const longText =
+    cardBody === 'note' ? node.note : cardBody === 'memo' ? '' : node.detailMemo;
   const updateLongText = (text: string) => {
     if (cardBody === 'note') onUpdateNote?.(text);
-    else if (cardBody === 'detail') onUpdateDetailMemo?.(text);
+    else if (cardBody !== 'memo') onUpdateDetailMemo?.(text);
   };
   // 概要メモを出す場面: 概要メモ表示の未完了カード、または詳細メモ表示のカード
   // （詳細メモの上に「簡単な概要」として一緒に出す。完了済みでも出す）。ノート表示では出さない
-  const showMemoWithDetail = cardBody === 'detail';
+  const showMemoWithDetail = cardBody === 'detail' || cardBody === 'steps';
   const canEditMemo = cardBody === 'memo' ? !node.completed : showMemoWithDetail;
   // 詳細メモの中の手順（行頭の [ ] / [x]）。カードには「2/5」のように数だけ出す
   const checklist = countChecklist(node.detailMemo);
 
-  // 詳細メモの表示: 手順の行は番号とチェックボックスを付けて出し、クリックでチェックを切り替える
-  const renderDetailText = (text: string) =>
-    parseDetailLines(text).map((line, index) => (
+  // 詳細メモの表示: 手順の行は番号とチェックボックスを付けて出し、クリックでチェックを切り替える。
+  // stepsOnly（手順の表示）では普通の文章の行を出さない（番号はタスクパネルと同じものを使う）
+  const renderDetailText = (text: string, stepsOnly = false) =>
+    parseDetailLines(text)
+      .filter((line) => !stepsOnly || line.kind === 'check')
+      .map((line, index) => (
       <Fragment key={line.lineIndex}>
         {index > 0 && '\n'}
         {line.kind === 'text' ? (
@@ -306,9 +324,10 @@ export function TaskNodeCard({
 
   const isLeaf = node.children.length === 0;
   const showCompletedDate = node.completed && Boolean(onChangeCompletedAt) && !isEditingTitle;
-  // 保留の表示: 自分が保留（「⏸ 保留」を出す）か、祖先が保留（点線の枠だけ）。完了済みは対象外
-  const isHeld = !node.completed && (node.isOnHold || isOnHoldInherited);
-  const showHoldBadge = !node.completed && node.isOnHold && !isEditingTitle;
+  // 保留の表示: 自分が保留か、未完了の子がすべて保留（どちらも「⏸ 保留」を出す）か、
+  // 祖先が保留（点線の枠だけ）。完了済みは対象外
+  const isHeld = !node.completed && (node.isOnHold || isOnHoldAuto || isOnHoldInherited);
+  const showHoldBadge = !node.completed && (node.isOnHold || isOnHoldAuto) && !isEditingTitle;
   const progress = node.progress;
 
   // ── 選択時だけ右へ広げて置くボタン（削除はルート以外）。ペンは編集モード中は
@@ -654,7 +673,11 @@ export function TaskNodeCard({
               background: 'var(--bg-elevated)',
               whiteSpace: 'nowrap',
             }}
-            title="保留中（選択して ⏸ ボタンで解除）"
+            title={
+              node.isOnHold
+                ? '保留中（選択して ⏸ ボタンで解除）'
+                : '残っている子タスクがすべて保留のため保留中（子の保留を解除すると戻る）'
+            }
           >
             ⏸ 保留
           </span>
@@ -881,15 +904,24 @@ export function TaskNodeCard({
             style={{
               fontSize: cardFontPx(11),
               lineHeight: 1.35,
-              color: longText ? LONG_BODY_STYLES[longBody].text : 'var(--text-muted)',
+              color:
+                (longBody === 'steps' ? checklist.total > 0 : longText)
+                  ? LONG_BODY_STYLES[longBody].text
+                  : 'var(--text-muted)',
               borderLeft: `2px solid ${LONG_BODY_STYLES[longBody].line}`,
               paddingLeft: NOTE_INDENT,
               marginRight: bodyMarginRight,
               whiteSpace: 'pre-line',
               // 決めた行数までは全部見せ、それより長い分は「…」で省略する（全文はタスクパネル）
-              display: '-webkit-box',
-              WebkitBoxOrient: 'vertical',
-              WebkitLineClamp: LONG_BODY_STYLES[longBody].maxLines,
+              // 行数の上限が無い（手順）ときは普通のblockにする。-webkit-boxのまま
+              // line-clampを外すとflexの扱いになり、改行が消えて手順が1行に詰まるため
+              ...(LONG_BODY_STYLES[longBody].maxLines === null
+                ? { display: 'block' }
+                : {
+                    display: '-webkit-box',
+                    WebkitBoxOrient: 'vertical' as const,
+                    WebkitLineClamp: LONG_BODY_STYLES[longBody].maxLines,
+                  }),
               overflow: 'hidden',
               overflowWrap: 'anywhere',
             }}
@@ -900,11 +932,15 @@ export function TaskNodeCard({
               startDoubleClickEdit('long');
             }}
           >
-            {!longText
-              ? `${LONG_BODY_STYLES[longBody].placeholder}（ペンボタンで記入）`
-              : longBody === 'detail'
-                ? renderDetailText(longText)
-                : longText}
+            {longBody === 'steps'
+              ? checklist.total > 0
+                ? renderDetailText(longText, true)
+                : STEPS_PLACEHOLDER
+              : !longText
+                ? `${LONG_BODY_STYLES[longBody].placeholder}（ペンボタンで記入）`
+                : longBody === 'detail'
+                  ? renderDetailText(longText)
+                  : longText}
           </p>
         )
       )}
@@ -928,15 +964,38 @@ export function TaskNodeCard({
                 </span>
               )}
               {checklist.total > 0 && (
-                <span
+                // クリックでカードの本文を手順の表示に切り替える（押し直すと概要メモに戻る）
+                <button
+                  type="button"
+                  className="font-medium"
                   style={{
+                    padding: '0 2px',
+                    margin: '0 -2px',
+                    borderRadius: 3,
+                    border: 'none',
+                    background: cardBody === 'steps' ? 'var(--bg-elevated)' : 'transparent',
+                    font: 'inherit',
+                    lineHeight: 'inherit',
+                    cursor: onToggleCardBody ? 'pointer' : 'default',
                     color:
                       checklist.done === checklist.total ? accentColor : 'var(--text-secondary)',
                   }}
-                  title="詳細メモの手順のうち、完了した数"
+                  onClick={(e) => {
+                    if (!onToggleCardBody || selectionMode) return;
+                    e.stopPropagation();
+                    exitEditMode();
+                    onToggleCardBody('steps');
+                  }}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  title={
+                    cardBody === 'steps'
+                      ? '概要メモの表示に戻す'
+                      : '詳細メモの手順のうち完了した数（クリックで手順を表示）'
+                  }
+                  aria-pressed={cardBody === 'steps'}
                 >
                   ☑ {checklist.done}/{checklist.total}
-                </span>
+                </button>
               )}
             </div>
           )}
